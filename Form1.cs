@@ -5,6 +5,8 @@ namespace PAL_Labels_Printer
         public Form1()
         {
             InitializeComponent();
+            // Reuses the exe's embedded ApplicationIcon for the title bar and taskbar.
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         }
     }
 }

@@ -1,0 +1,68 @@
+# Rules
+
+- NEVER commit or push to `main`. Use a feature branch.
+- NEVER add yourself to commits: no `Co-Authored-By`, signatures, or "Generated with" lines.
+- English only: code, comments, commit messages, docs.
+- Comments/doc comments describe what the code does, for a developer reading it. NEVER narrate agent intent, session context, or fix history ("fixed X", "per request", "now uses Y"); put that in the commit message.
+- UI/UX work: read and follow `DESIGN.md`. All user-facing text is Romanian.
+- The app must be flexible for any screen size: layouts resize and stay usable on small and large screens and at any DPI scaling (use anchors/docking/layout panels, no fixed-size positioning).
+
+# Project
+
+"PAL Labels Printer": internal desktop app for one shop (Piese Agro Line). It prints 50×40 mm labels on a Zebra ZD420 (203 dpi, ZPL, USB) for products read from SmartBill. Users are non-technical. ~18,000 products.
+Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No test project.
+
+- Status of each module: `docs/PROJECT_STATUS.md`. Unresolved points: `docs/OPEN_QUESTIONS.md`. Update both when you finish or decide something.
+- Anything still in `docs/OPEN_QUESTIONS.md` is NOT decided. Do not implement a guess; ask, or isolate it behind one obvious constant/method.
+
+# Architecture
+
+- Keep it simple: plain classes, `async`/`await`, constructor parameters. NO DI containers, MediatR, repositories-over-repositories, or layers that solve no real problem.
+- Folders (namespaces follow them): `Data/` (SmartBill client, JSON cache, `IInventorySource`), `Labels/` (template import, ZPL fill, preview), `Printing/` (raw spooler print), `Settings/` (settings + encrypted secrets), `UI/` (forms, `Theme`, icon helper).
+- UI talks to data only through `IInventorySource`. No SmartBill types or HTTP in forms.
+- Keep pure logic (ZPL fill/escaping, template import checks, search normalization, queue rules) in UI-free classes.
+- One shared `HttpClient` instance.
+- Deployment: copy one exe to the shop PC. Publish self-contained, single-file, `win-x64`. No installer.
+- All writable data lives in `%LocalAppData%\PAL Labels Printer\`: `Templates/`, `Cache/`, `Logs/`, settings. Never write next to the exe.
+
+# SmartBill
+
+- Read-only. Never call write endpoints.
+- Do NOT invent endpoints, JSON fields, or parameters. The user supplies them (products, receipts, final price); until then the client is a stub.
+- HTTP Basic: SmartBill account email + API token. Company CIF as a parameter.
+- Email, token and CIF are entered in Settings and stored only with DPAPI (`ProtectedData`, `DataProtectionScope.CurrentUser`; the shop PC uses one Windows account). Never in code, repo, logs, exception messages, or plain-text config.
+- HTTP 401 → show "Autentificare eșuată – verifică Setările".
+- Catalog = all products, including zero stock. A product is identified by its **code**.
+- Price: SmartBill provides the final price (VAT included). Never compute VAT. Format it as `123,45 lei` (`ro-RO`).
+
+# Sync and performance
+
+- UI thread never blocks: all I/O is async. Startup shows cached data first, sync runs in the background; syncs never overlap.
+- Auto sync interval is set in Settings: default 5 min, minimum 2 min. There is also a Refresh button.
+- Cache: one JSON file per entity, atomic write (`.tmp` + `File.Replace`). On sync error keep old data and show "Offline – date din {dd.MM.yyyy HH:mm}".
+- Refresh keeps selection, print queue, and scroll position. A queued product missing after refresh is marked, never removed automatically.
+- Large grids use `DataGridView.VirtualMode`. Search over the whole catalog < 100 ms per keystroke: partial, case-insensitive, diacritic-insensitive; precompute normalized keys.
+- Logs: one file per day in `Logs/`, written off the UI thread. Delete files older than 30 days at startup. Never log secrets.
+
+# Print queue
+
+- Labels per product: 1 to 100 (hard limit, `NumericUpDown`). No other confirmation for large counts.
+- From the catalog: a dialog asks how many labels to add. From a receipt: the default count is the received quantity, rounded up to a whole number and capped at 100.
+- Adding a product already in the queue adds to its count (max 100). It never creates a new row.
+
+# Labels / ZPL
+
+- `.nlbl` files are never read. Templates are ZPL exported from ZebraDesigner 3 ("Print to File", `.prn`/`.zpl`), stored as `.zpl` + `.json` metadata (name, size, DPI, import date).
+- One template for the whole queue batch.
+- Placeholders: `{{DENUMIRE}}`, `{{COD}}`, `{{PRET}}`. No unit of measure on the label.
+- The template author sets text wrapping (`^FB`) and fonts in ZebraDesigner. The app does not add `^FB`.
+- Import warns (does not reject) on: unknown placeholders, no placeholders, no `^BC` field with `{{COD}}`, `^PW`/`^LL` ≠ 400×320, text exported as graphics (`^GF` with no matching placeholder).
+- Barcode: Code128 `^BC` with `^FD{{COD}}`, rendered by the printer. The app never draws barcodes. Codes are at most 40 chars. If a code does not fit the label width at the template's `^BY` module width, use the widest width that fits (down to `^BY1`). If it still does not fit, the queue row shows a warning; printing stays allowed.
+- A product with an empty or non-ASCII code is marked in the queue and is not printed until the user confirms it. A confirmed product prints with no barcode (the `^BC` field is removed).
+- Fill values with `^FH` hex escaping. Escape `^`, `~`, and the `^FH` indicator character (default `_`) too. Ensure `^CI28`.
+- Quantity per product via `^PQ` (replace any existing `^PQ`). The whole queue is one spooler job, sent as raw bytes to the Windows printer (USB).
+- Print errors (offline, spooler) → clear Romanian message; the queue is kept.
+
+# Out of scope (v1)
+
+Writing to SmartBill, multiple companies/shops, an in-app label editor, unit of measure on labels.
