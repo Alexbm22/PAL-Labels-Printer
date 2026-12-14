@@ -9,6 +9,7 @@ internal static class Icons
     public const string Save = "\uE74E";
     public const string Cancel = "\uE711";
     public const string Preview = "\uE890";
+    public const string Reload = "\uE72C";
 
     public const string Success = "\uE930";
     public const string Warning = "\uE7BA";

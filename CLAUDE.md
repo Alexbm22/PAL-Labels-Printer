@@ -28,17 +28,20 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 # SmartBill
 
 - Read-only. Never call write endpoints.
-- Do NOT invent endpoints, JSON fields, or parameters. The user supplies them (products, receipts, final price); until then the client is a stub.
-- HTTP Basic: SmartBill account email + API token. Company CIF as a parameter.
-- Email, token and CIF are entered in Settings and stored only with DPAPI (`ProtectedData`, `DataProtectionScope.CurrentUser`; the shop PC uses one Windows account). Never in code, repo, logs, exception messages, or plain-text config.
+- Do NOT invent endpoints, JSON fields, or parameters. Source of truth: the official spec `https://api.smartbill.ro/smartbill-api-spec.yaml`.
+- API V3 only: `https://ws.smartbill.ro/SBORO/api/v3/companies/{cif}/…`, header `Authorization: Bearer <token>` (token from SmartBill Cloud → Integrări). No email.
+- Endpoints used: `GET products` (whole catalog) and `GET goods-receipts?status=active&dateFrom=` (last 90 days; each receipt includes its lines). Cursor pagination: `limit=100`, `after=<last id>`, stop when `pagination.next` is null.
+- Rate limits (V3): 60 reads / 10 s and 50,000 requests/day per user + company, shared with other integrations. On 429/503 wait `Retry-After`. Auto sync stops while `X-RateLimit-Daily-Remaining` < 10% of the daily limit.
+- Token and CIF are entered in Settings and stored only with DPAPI (`ProtectedData`, `DataProtectionScope.CurrentUser`; the shop PC uses one Windows account). Never in code, repo, logs, exception messages, or plain-text config.
 - HTTP 401 → show "Autentificare eșuată – verifică Setările".
-- Catalog = all products, including zero stock. A product is identified by its **code**.
-- Price: SmartBill provides the final price (VAT included). Never compute VAT. Format it as `123,45 lei` (`ro-RO`).
+- HTTP 401 / 403 / unknown CIF stop auto sync until Settings are saved or a manual sync succeeds (no retry with the same token).
+- Catalog = all products, including zero stock; services (`isService`) excluded. A product is identified by its **code**.
+- Price: `Product.LabelPrice` is the only VAT computation: `price` when `isVatIncluded`, else `price × (1 + vatPercentage/100)` rounded to 2 decimals (away from zero). Format it as `123,45 lei` (`ro-RO`).
 
 # Sync and performance
 
 - UI thread never blocks: all I/O is async. Startup shows cached data first, sync runs in the background; syncs never overlap.
-- Auto sync interval is set in Settings: default 5 min, minimum 2 min. There is also a Refresh button.
+- Auto sync runs every 60 min, fixed (not a setting): a full sync is ~190 requests, so hourly uses <10% of the shared daily limit. Receipts are downloaded before products. There is also a Refresh button.
 - Cache: one JSON file per entity, atomic write (`.tmp` + `File.Replace`). On sync error keep old data and show "Offline – date din {dd.MM.yyyy HH:mm}".
 - Refresh keeps selection, print queue, and scroll position. A queued product missing after refresh is marked, never removed automatically.
 - Large grids use `DataGridView.VirtualMode`. Search over the whole catalog < 100 ms per keystroke: partial, case-insensitive, diacritic-insensitive; precompute normalized keys.

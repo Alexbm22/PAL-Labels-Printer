@@ -1,14 +1,35 @@
+using System.ComponentModel;
+using System.Globalization;
+using PAL_Labels_Printer.Data;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.UI;
 
-/// <summary>Main window: header (logo, title, Setări), content area, status bar.</summary>
+/// <summary>
+/// Main window: header (logo, title, Reîncarcă, Setări), product grid, status bar. Shows the cached SmartBill data
+/// at startup and refreshes it in the background every <see cref="AutoSyncMinutes"/>.
+/// </summary>
 internal sealed class MainForm : Form
 {
+    // A sync costs ~190 requests; hourly is ~4,600 of the 50,000 daily requests shared with the company's other integrations.
+    private const int AutoSyncMinutes = 60;
+
+    private static readonly CultureInfo Ro = CultureInfo.GetCultureInfo("ro-RO");
+
+    private readonly Container components = new();
+    private readonly Button reloadButton;
     private readonly Button settingsButton;
     private readonly Panel content;
+    private readonly ProductGrid grid = new() { Dock = DockStyle.Fill };
     private readonly ToolStripStatusLabel statusLabel = new();
+    private readonly System.Windows.Forms.Timer syncTimer;
+    private readonly CancellationTokenSource closing = new();
+    private readonly IInventorySource inventory = new SmartBillInventory();
     private AppSettings settings = new();
+    private bool syncing;
+
+    // Set by errors that the same settings cannot fix (401, 403, unknown CIF); cleared by a save or a successful sync.
+    private bool autoSyncPaused;
 
     public MainForm()
     {
@@ -29,7 +50,7 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Top,
             AutoSize = true,
-            ColumnCount = 3,
+            ColumnCount = 4,
             RowCount = 1,
             BackColor = Theme.Ink,
             Padding = new Padding(16, 8, 16, 8),
@@ -38,6 +59,7 @@ internal sealed class MainForm : Form
         };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         header.Controls.Add(new PictureBox
@@ -58,14 +80,23 @@ internal sealed class MainForm : Form
             Margin = Padding.Empty,
         }, 1, 0);
 
+        reloadButton = Theme.SecondaryButton("&Reîncarcă", Icons.Reload, DeviceDpi);
+        reloadButton.Anchor = AnchorStyles.Right;
+        reloadButton.Margin = new Padding(0, 0, 8, 0);
+        reloadButton.Enabled = false;
+        reloadButton.Click += async (_, _) => await SyncNowAsync(manual: true);
+        new ToolTip(components).SetToolTip(reloadButton, "Reîncarcă (F5)");
+        header.Controls.Add(reloadButton, 2, 0);
+
         settingsButton = Theme.SecondaryButton("&Setări", Icons.Settings, DeviceDpi);
         settingsButton.Anchor = AnchorStyles.Right;
         settingsButton.Margin = Padding.Empty;
         settingsButton.Enabled = false;
         settingsButton.Click += SettingsButton_Click;
-        header.Controls.Add(settingsButton, 2, 0);
+        header.Controls.Add(settingsButton, 3, 0);
 
         content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        content.Controls.Add(grid);
 
         var statusStrip = new StatusStrip
         {
@@ -75,6 +106,9 @@ internal sealed class MainForm : Form
             SizingGrip = false,
         };
         statusStrip.Items.Add(statusLabel);
+
+        syncTimer = new System.Windows.Forms.Timer(components);
+        syncTimer.Tick += async (_, _) => await SyncNowAsync(manual: false);
 
         // Fill first so it is docked last, after the header and the status bar.
         Controls.Add(content);
@@ -88,15 +122,45 @@ internal sealed class MainForm : Form
     {
         base.OnLoad(e);
         settings = await SettingsStore.LoadAsync();
-        settingsButton.Enabled = true;
-        ShowSettingsStatus(saved: false);
+        await inventory.LoadCacheAsync();
+        grid.ShowProducts(inventory.Products);
+        settingsButton.Enabled = reloadButton.Enabled = true;
+        syncTimer.Interval = AutoSyncMinutes * 60_000;
+        syncTimer.Start();
+        await SyncNowAsync(manual: false);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        closing.Cancel();
+        base.OnFormClosed(e);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.F5)
+        {
+            reloadButton.PerformClick();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            components.Dispose();
+            closing.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     /// <summary>Shows the settings page in the content area until it is saved or cancelled.</summary>
     private void SettingsButton_Click(object? sender, EventArgs e)
     {
         var view = new SettingsView(settings) { Dock = DockStyle.Fill };
-        view.Closed += saved =>
+        view.Closed += async saved =>
         {
             content.Controls.Remove(view);
             // Disposed after the click that closed it has finished.
@@ -104,28 +168,119 @@ internal sealed class MainForm : Form
             AcceptButton = null;
             CancelButton = null;
             settingsButton.Visible = true;
+            grid.Visible = true;
             settingsButton.Focus();
             if (saved != null)
             {
+                var credentialsChanged = saved.SmartBillToken != settings.SmartBillToken
+                                         || saved.SmartBillCif != settings.SmartBillCif;
                 settings = saved;
-                ShowSettingsStatus(saved: true);
+                autoSyncPaused = false;
+                // With new credentials the sync result is the confirmation; otherwise this message stays visible.
+                if (credentialsChanged)
+                    await SyncNowAsync(manual: true);
+                else
+                    SetStatus(Icons.Success, Theme.Success, "Setările au fost salvate.");
             }
         };
         settingsButton.Visible = false;
+        grid.Visible = false;
         content.Controls.Add(view);
         AcceptButton = view.SaveButton;
         CancelButton = view.CloseButton;
         view.FocusFirstField();
     }
 
-    private void ShowSettingsStatus(bool saved)
+    /// <summary>
+    /// Downloads the SmartBill data and shows the outcome in the status bar. Does nothing while a sync is running.
+    /// Automatic syncs also wait while <see cref="autoSyncPaused"/> is set or the daily request limit is nearly used up.
+    /// </summary>
+    private async Task SyncNowAsync(bool manual)
     {
+        if (syncing)
+            return;
         if (!settings.HasSmartBillCredentials)
+        {
             SetStatus(Icons.Info, Theme.Muted, "Configurează SmartBill în Setări.");
-        else if (saved)
-            SetStatus(Icons.Success, Theme.Success, "Setările au fost salvate.");
+            return;
+        }
+        if (!manual && (autoSyncPaused || inventory.IsDailyQuotaLow))
+            return;
+
+        syncing = true;
+        reloadButton.Enabled = false;
+        SetStatus(Icons.Info, Theme.Muted, "Se sincronizează NIR-urile din SmartBill…");
+        var progress = new Progress<int>(count => SetStatus(Icons.Info, Theme.Muted,
+            "Se sincronizează produsele din SmartBill… " + count.ToString("N0", Ro)));
+        try
+        {
+            await inventory.SyncAsync(settings.SmartBillToken, settings.SmartBillCif, progress, closing.Token);
+            grid.ShowProducts(inventory.Products);
+            autoSyncPaused = false;
+            ShowSynced();
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex) when (ex is SmartBillException or HttpRequestException or OperationCanceledException
+                                       or IOException or UnauthorizedAccessException)
+        {
+            // OperationCanceledException here is the HttpClient timeout.
+            ShowSyncError((ex as SmartBillException)?.Kind);
+        }
+        finally
+        {
+            syncing = false;
+            reloadButton.Enabled = true;
+        }
+    }
+
+    private void ShowSynced()
+    {
+        var text = string.Create(Ro, $"Sincronizat la {inventory.SyncedAt:HH:mm} – " +
+            $"{inventory.Products.Count:N0} produse, {inventory.Receipts.Count:N0} NIR-uri.");
+        if (inventory.IsDailyQuotaLow)
+            SetStatus(Icons.Warning, Theme.Warning, text + " " + QuotaLowText);
         else
-            SetStatus(null, Theme.Muted, "");
+            SetStatus(Icons.Success, Theme.Success, text);
+    }
+
+    private const string QuotaLowText =
+        "Limita zilnică de cereri SmartBill e aproape atinsă; sincronizarea automată reia după resetare.";
+
+    /// <summary>The old data stays; <paramref name="kind"/> is null for network, timeout and disk errors.</summary>
+    private void ShowSyncError(SmartBillError? kind)
+    {
+        var age = inventory.SyncedAt is { } at
+            ? "date din " + at.ToString("dd.MM.yyyy HH:mm", Ro)
+            : "nu există date salvate";
+        switch (kind)
+        {
+            case SmartBillError.Auth:
+                PauseAutoSync("Autentificare eșuată – verifică Setările");
+                break;
+            case SmartBillError.Forbidden:
+                PauseAutoSync("SmartBill refuză accesul – verifică drepturile utilizatorului API " +
+                    "(Produse, Recepții, Furnizori) și abonamentul.");
+                break;
+            case SmartBillError.CompanyNotFound:
+                PauseAutoSync("CIF-ul nu a fost găsit în SmartBill – verifică Setările.");
+                break;
+            case SmartBillError.RateLimited:
+                SetStatus(Icons.Warning, Theme.Warning, $"Prea multe cereri către SmartBill – {age}." +
+                    (inventory.IsDailyQuotaLow ? " " + QuotaLowText : ""));
+                break;
+            default:
+                SetStatus(Icons.Warning, Theme.Warning, "Offline – " + age);
+                break;
+        }
+    }
+
+    private void PauseAutoSync(string text)
+    {
+        autoSyncPaused = true;
+        SetStatus(Icons.Error, Theme.Red, text);
     }
 
     private void SetStatus(string? glyph, Color iconColor, string text)
