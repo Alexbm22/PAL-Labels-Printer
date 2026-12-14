@@ -5,11 +5,11 @@ using System.Runtime.InteropServices;
 // General Information about an assembly is controlled through the following
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("Pal Labels Printer")]
+[assembly: AssemblyTitle("PAL Labels Printer")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("")]
-[assembly: AssemblyProduct("Pal Labels Printer")]
+[assembly: AssemblyProduct("PAL Labels Printer")]
 [assembly: AssemblyCopyright("Copyright ©  2026")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
@@ -18,6 +18,9 @@ using System.Runtime.InteropServices;
 // to COM components.  If you need to access a type in this assembly from
 // COM, set the ComVisible attribute to true on that type.
 [assembly: ComVisible(false)]
+
+// Windows-only app (WinForms, DPAPI); GenerateAssemblyInfo=false means the SDK does not emit this.
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows6.1")]
 
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("f8d4d341-9b0a-4085-b740-566561051d91")]
