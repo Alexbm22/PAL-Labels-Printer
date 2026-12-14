@@ -37,8 +37,9 @@ WinForms, flat, minimal. Goal: print labels fast. If a rule blocks you, ask; do 
 ## Screen layout
 
 1. Header: `Ink`, 56px, logo (32px) + white title.
-2. Content: `Background`, groups in `Surface` panels with 1px `Border`, padding 16. Max 2 nested levels.
-3. Status bar: `StatusStrip`, `SurfaceAlt`, 9pt `Muted`.
+2. Content: `Background`, groups in `Surface` cards with 1px `Border`, padding 24: 12pt title, 9pt `Muted` one-line description, fields 16 apart. Max 2 nested levels.
+3. Secondary screens (e.g. Setări) open inside the content area, never as a separate window: centered column, max 720px wide, scrolls; action buttons in a fixed `Surface` bar at the bottom, aligned with the column.
+4. Status bar: `StatusStrip`, `SurfaceAlt`, 9pt `Muted`.
 
 - Window padding 16, between groups 24, between related controls 8, label to field 4.
 - Labels above fields. Action buttons bottom-right: primary first, then `Anulează`.
@@ -79,8 +80,8 @@ Status icons: Success `E930`, Warning `E7BA`, Error `E783`, Info `E946`.
 ## Forms and tables
 
 - Visible label above every field, never placeholder-only. Pre-fill defaults (copies = 1).
-- Numbers: `NumericUpDown`. Fixed choices: `ComboBox` `DropDownList`. Inputs: `Surface`, 1px `BorderStrong`, 10pt.
-- Validate on focus loss and on submit. Show `ErrorProvider` icon + 9pt `Red` text under the field saying what to fix ("Introdu o cantitate între 1 și 999.").
+- Numbers: `NumericUpDown`. Fixed choices: `ComboBox` `DropDownList`. Inputs (`InputFrame`): 40px high, full width, `Surface`, 1px `BorderStrong`, 10pt; 2px `Ink` when focused, 2px `Red` when invalid. Field accessories (e.g. show token) sit inside the frame.
+- Validate on focus loss and on submit. Show the Error icon + 9pt `Red` text under the field saying what to fix ("Introdu o cantitate între 1 și 999.").
 - Tab order follows visual order. Focus the first field on open.
 - `DataGridView`: header `SurfaceAlt` + `Ink` semibold (`EnableHeadersVisualStyles = false`); rows 32px, horizontal `Border` lines only, alternating `Background`/`Surface`, no row header; selection `RedTint` + `Ink`, full-row, read-only by default; text left, numbers right.
 - Empty table: centered `Muted` message with the next step ("Nu există etichete. Apasă Adaugă etichetă.").
