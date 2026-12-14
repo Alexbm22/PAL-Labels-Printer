@@ -1,8 +1,8 @@
 # Project status
 
-Derived from the code on branch `feature/settings-page` (2026-12-14). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
+Derived from the code on branch `feature/settings-http-client` (2026-12-14). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
 
-Summary: minimal UI shell (header, status bar, `Theme`, icon helper) and the in-window Settings page with DPAPI-protected SmartBill credentials. No SmartBill, sync, template or print code yet.
+Summary: UI shell (header with Reîncarcă/Setări, status bar, `Theme`, icon helper), the in-window Settings page with DPAPI-protected SmartBill credentials, and the SmartBill V3 client with JSON cache and background sync. Read-only product grid. No search, template or print code yet.
 
 ## Project skeleton
 
@@ -23,9 +23,9 @@ Summary: minimal UI shell (header, status bar, `Theme`, icon helper) and the in-
 
 | Item | Status | Notes |
 |---|---|---|
-| Product grid (virtual mode) | ❌ | `MainForm` content area is empty. |
+| Product grid (virtual mode) | 🟡 | [UI/ProductGrid.cs](../UI/ProductGrid.cs): read-only Cod / Denumire / Preț (`LabelPrice`, `ro-RO`), empty-state text. Refresh keeps row index, not the product. |
 | Instant search (partial, case/diacritic-insensitive, < 100 ms) | ❌ | |
-| Pick a receipt, add all/some of its products | ❌ | SmartBill has the endpoints; details pending. |
+| Pick a receipt, add all/some of its products | ❌ | Data ready: `IInventorySource.Receipts` (active, last 90 days, with lines). |
 | Print queue (product + editable count 1–100) | ❌ | |
 | Label count dialog when adding from catalog | ❌ | |
 | Count rules: round up receipt qty, cap 100, merge duplicates (by code) | ❌ | |
@@ -50,20 +50,20 @@ Summary: minimal UI shell (header, status bar, `Theme`, icon helper) and the in-
 
 | Item | Status | Notes |
 |---|---|---|
-| `IInventorySource` interface | ❌ | |
-| HTTP client (Basic auth, CIF param, 401 message) | ❌ | Endpoints will be supplied by the user. Final price comes from SmartBill. |
-| Settings screen (email, token, CIF) | 🟡 | [UI/SettingsView.cs](../UI/SettingsView.cs): page inside the main window (not a dialog), validation (email, CIF = optional RO + 2–10 digits, all-three-or-none), token masked with show toggle. "Testează conexiunea" waits for an endpoint. |
+| `IInventorySource` interface | ✅ | [Data/IInventorySource.cs](../Data/IInventorySource.cs), implemented by [Data/SmartBillInventory.cs](../Data/SmartBillInventory.cs). |
+| HTTP client (V3, Bearer token, CIF in path) | ✅ | [Data/SmartBillClient.cs](../Data/SmartBillClient.cs): one shared `HttpClient` (gzip), cursor pagination (`limit=100`), retry on 429/503 with `Retry-After` ≤ 60 s, daily quota from `X-RateLimit-Daily-*`, V3 error codes → `SmartBillError`. Products (services excluded) and active receipts of the last 90 days. Label price with VAT: `Product.LabelPrice`. |
+| Settings screen (token, CIF) | ✅ | [UI/SettingsView.cs](../UI/SettingsView.cs): page inside the main window (not a dialog), validation (CIF = optional RO + 2–10 digits, both-or-none), token masked with show toggle. Saving starts a sync only when the token or CIF changed. |
 | DPAPI secret storage | ✅ | [Settings/SettingsStore.cs](../Settings/SettingsStore.cs): `secrets.bin` (DPAPI, `CurrentUser`) + plain `settings.json`, atomic writes, corrupt files → defaults. |
 
 ## 4. Offline cache and sync
 
 | Item | Status | Notes |
 |---|---|---|
-| JSON cache per entity, atomic write | ❌ | |
-| Show cache at startup, sync in background | ❌ | |
-| Auto sync (Settings: default 5 min, min 2 min) + Refresh button | 🟡 | Interval setting done (2–60 min, default 5). Timer and Refresh button missing. |
-| No overlapping syncs; "Offline – date din …" status | ❌ | |
-| Refresh keeps selection, queue, scroll | ❌ | |
+| JSON cache per entity, atomic write | ✅ | `Cache/products.json`, `Cache/receipts.json` (`{ syncedAt, items }`), via `AppPaths.WriteAtomicAsync`. A list is replaced only when fully downloaded. |
+| Show cache at startup, sync in background | ✅ | [UI/MainForm.cs](../UI/MainForm.cs) `OnLoad`; progress count in the status bar. |
+| Auto sync (fixed 60 min) + Refresh button | ✅ | WinForms timer (`MainForm.AutoSyncMinutes`), "Reîncarcă" button + F5. Receipts download first, then products. Invalid JSON from SmartBill counts as an "Offline" error. Auto sync pauses after 401/403/unknown CIF and while the daily quota is below 10%. |
+| No overlapping syncs; "Offline – date din …" status | ✅ | |
+| Refresh keeps selection, queue, scroll | ❌ | No grid or queue yet. |
 
 ## 5. UI shell (per DESIGN.md)
 
@@ -71,6 +71,6 @@ Summary: minimal UI shell (header, status bar, `Theme`, icon helper) and the in-
 |---|---|---|
 | `Theme` colors class | ✅ | [UI/Theme.cs](../UI/Theme.cs): colors, fonts, primary/secondary/icon buttons, group panel. [UI/InputFrame.cs](../UI/InputFrame.cs): uniform 40px input box with focus/error border. |
 | Glyph icon helper (Segoe Fluent Icons) | ✅ | [UI/Icons.cs](../UI/Icons.cs): cached bitmaps, DPI-scaled at creation (not on monitor DPI change). |
-| Header / content / status bar layout | ✅ | [UI/MainForm.cs](../UI/MainForm.cs). Status shows "Configurează SmartBill în Setări." when credentials are missing. |
+| Header / content / status bar layout | ✅ | [UI/MainForm.cs](../UI/MainForm.cs). Status bar shows sync progress, result and errors (icon + text). |
 | Keyboard shortcuts, mnemonics | ❌ | |
 | Logging (daily file in `Logs/`, 30-day retention, never secrets) | ❌ | |

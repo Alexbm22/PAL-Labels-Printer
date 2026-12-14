@@ -5,7 +5,7 @@ namespace PAL_Labels_Printer.Settings;
 
 /// <summary>
 /// Reads and writes <see cref="AppSettings"/> under <see cref="AppPaths.Root"/>:
-/// settings.json holds non-secret values; secrets.bin holds the SmartBill email, token and CIF,
+/// settings.json holds non-secret values; secrets.bin holds the SmartBill token and CIF,
 /// encrypted with DPAPI for the current Windows user.
 /// </summary>
 internal static class SettingsStore
@@ -26,8 +26,6 @@ internal static class SettingsStore
             var plain = await JsonSerializer.DeserializeAsync<PlainFile>(stream);
             if (plain != null)
             {
-                settings.SyncIntervalMinutes = Math.Clamp(
-                    plain.SyncIntervalMinutes, AppSettings.MinSyncMinutes, AppSettings.MaxSyncMinutes);
                 settings.PrinterName = plain.PrinterName;
             }
         }
@@ -42,7 +40,6 @@ internal static class SettingsStore
             var secret = JsonSerializer.Deserialize<SecretFile>(bytes);
             if (secret != null)
             {
-                settings.SmartBillEmail = secret.Email;
                 settings.SmartBillToken = secret.Token;
                 settings.SmartBillCif = secret.Cif;
             }
@@ -60,14 +57,14 @@ internal static class SettingsStore
     {
         Directory.CreateDirectory(AppPaths.Root);
 
-        await WriteAtomicAsync(PlainPath, JsonSerializer.SerializeToUtf8Bytes(
-            new PlainFile(settings.SyncIntervalMinutes, settings.PrinterName), Indented));
+        await AppPaths.WriteAtomicAsync(PlainPath, JsonSerializer.SerializeToUtf8Bytes(
+            new PlainFile(settings.PrinterName), Indented));
 
         if (settings.HasSmartBillCredentials)
         {
             var json = JsonSerializer.SerializeToUtf8Bytes(
-                new SecretFile(settings.SmartBillEmail, settings.SmartBillToken, settings.SmartBillCif));
-            await WriteAtomicAsync(SecretPath, ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser));
+                new SecretFile(settings.SmartBillToken, settings.SmartBillCif));
+            await AppPaths.WriteAtomicAsync(SecretPath, ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser));
         }
         else
         {
@@ -75,17 +72,9 @@ internal static class SettingsStore
         }
     }
 
-    private static async Task WriteAtomicAsync(string path, byte[] bytes)
-    {
-        var tmp = path + ".tmp";
-        await File.WriteAllBytesAsync(tmp, bytes);
-        if (File.Exists(path))
-            File.Replace(tmp, path, null);
-        else
-            File.Move(tmp, path);
-    }
+    // Files saved by older versions also hold a SyncIntervalMinutes field, which is ignored.
+    private sealed record PlainFile(string? PrinterName);
 
-    private sealed record PlainFile(int SyncIntervalMinutes, string? PrinterName);
-
-    private sealed record SecretFile(string Email, string Token, string Cif);
+    // Files saved by older versions also hold an Email field, which is ignored.
+    private sealed record SecretFile(string Token, string Cif);
 }

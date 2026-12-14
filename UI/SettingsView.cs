@@ -6,7 +6,7 @@ using PAL_Labels_Printer.Settings;
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// Settings page shown inside the main window's content area: the printer, the auto-sync interval and
+/// Settings page shown inside the main window's content area: the printer and the
 /// SmartBill credentials. A centered column of cards (max 720px wide) scrolls above a fixed bar with Salvează / Anulează.
 /// </summary>
 internal sealed class SettingsView : UserControl
@@ -20,14 +20,10 @@ internal sealed class SettingsView : UserControl
     private readonly Panel scroll;
     private readonly TableLayoutPanel column;
     private readonly TableLayoutPanel buttonBar;
-    private readonly TextBox emailBox = Input();
     private readonly TextBox tokenBox = Input();
     private readonly TextBox cifBox = Input();
-    private readonly InputFrame emailFrame;
     private readonly InputFrame cifFrame;
-    private readonly NumericUpDown intervalBox;
     private readonly ComboBox printerBox;
-    private readonly Label emailError;
     private readonly Label cifError;
     private readonly Label credentialsError;
     private readonly Label printerWarning;
@@ -54,16 +50,11 @@ internal sealed class SettingsView : UserControl
         ForeColor = Theme.Ink;
         BackColor = Theme.Background;
 
-        emailError = MessageLabel(Theme.Red, Icons.Error);
         cifError = MessageLabel(Theme.Red, Icons.Error);
         credentialsError = MessageLabel(Theme.Red, Icons.Error);
         printerWarning = MessageLabel(Theme.Warning, Icons.Warning);
 
         // SmartBill
-        emailBox.Text = current.SmartBillEmail;
-        emailBox.Validating += (_, _) => ValidateEmail();
-        emailFrame = new InputFrame(emailBox);
-
         tokenBox.Text = current.SmartBillToken;
         tokenBox.UseSystemPasswordChar = true;
         tokenToggle = Theme.IconButton(Icons.Preview, "Arată token", DeviceDpi);
@@ -75,23 +66,10 @@ internal sealed class SettingsView : UserControl
         cifFrame = new InputFrame(cifBox);
 
         var smartBill = Card("SmartBill", "Datele de conectare la contul SmartBill al firmei.",
-            Field("&Email cont SmartBill", emailFrame, emailError),
-            Field("&Token API", new InputFrame(tokenBox, tokenToggle), null),
+            Field("&Token API", new InputFrame(tokenBox, tokenToggle), null,
+                "Se generează în SmartBill Cloud, la Configurare → Integrări."),
             Field("&CIF firmă", cifFrame, cifError),
             credentialsError);
-
-        // Sync
-        intervalBox = new NumericUpDown
-        {
-            Minimum = AppSettings.MinSyncMinutes,
-            Maximum = AppSettings.MaxSyncMinutes,
-            Value = Math.Clamp(current.SyncIntervalMinutes, AppSettings.MinSyncMinutes, AppSettings.MaxSyncMinutes),
-            BorderStyle = BorderStyle.None,
-            BackColor = Theme.Surface,
-        };
-        var sync = Card("Sincronizare", "Cât de des se actualizează produsele din SmartBill.",
-            Field("&Interval de sincronizare automată (minute)", new InputFrame(intervalBox), null,
-                $"Între {AppSettings.MinSyncMinutes} și {AppSettings.MaxSyncMinutes} de minute."));
 
         // Printer
         printerBox = new ComboBox
@@ -120,7 +98,7 @@ internal sealed class SettingsView : UserControl
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 16),
         });
-        foreach (var card in new[] { printer, sync, smartBill })
+        foreach (var card in new[] { printer, smartBill })
         {
             card.Margin = new Padding(0, 0, 0, 24);
             column.Controls.Add(card);
@@ -229,16 +207,14 @@ internal sealed class SettingsView : UserControl
     private async void SaveButton_Click(object? sender, EventArgs e)
     {
         // Non-short-circuit & so every field shows its error at once.
-        if (!(ValidateEmail() & ValidateCif() & ValidateCredentialsComplete()))
+        if (!(ValidateCif() & ValidateCredentialsComplete()))
             return;
 
         AppSettings.TryNormalizeCif(cifBox.Text, out var cif);
         var result = new AppSettings
         {
-            SmartBillEmail = emailBox.Text.Trim(),
             SmartBillToken = tokenBox.Text.Trim(),
             SmartBillCif = cif,
-            SyncIntervalMinutes = (int)intervalBox.Value,
             // Keeps a missing saved printer until the user picks another one.
             PrinterName = printerBox.SelectedItem as string ?? original.PrinterName,
         };
@@ -272,13 +248,6 @@ internal sealed class SettingsView : UserControl
             Closed?.Invoke(result);
     }
 
-    private bool ValidateEmail()
-    {
-        var email = emailBox.Text.Trim();
-        return ShowError(emailFrame, emailError,
-            email.Length == 0 || AppSettings.IsValidEmail(email) ? null : "Introdu o adresă de email validă.");
-    }
-
     private bool ValidateCif()
     {
         var cif = cifBox.Text.Trim();
@@ -290,9 +259,10 @@ internal sealed class SettingsView : UserControl
 
     private bool ValidateCredentialsComplete()
     {
-        int filled = new[] { emailBox, tokenBox, cifBox }.Count(box => box.Text.Trim().Length > 0);
+        bool hasToken = tokenBox.Text.Trim().Length > 0;
+        bool hasCif = cifBox.Text.Trim().Length > 0;
         return ShowError(null, credentialsError,
-            filled is 0 or 3 ? null : "Completează email, token și CIF, sau lasă-le pe toate goale.");
+            hasToken == hasCif ? null : "Completează tokenul și CIF-ul, sau lasă-le pe amândouă goale.");
     }
 
     /// <summary>Shows or clears the red border and the error line under a field. Returns true when valid.</summary>
