@@ -10,6 +10,9 @@ namespace PAL_Labels_Printer
         [STAThread]
         static void Main()
         {
+            Data.ProductSearch.SelfCheck();
+            Printing.PrintQueue.SelfCheck();
+            UI.RoText.SelfCheck();
             ApplicationConfiguration.Initialize();
             Application.Run(new MainForm());
         }

@@ -1,0 +1,184 @@
+namespace PAL_Labels_Printer.UI;
+
+/// <summary>
+/// Read-only virtual-mode table styled per DESIGN.md: 32px rows, horizontal lines, alternating rows, full-row
+/// selection, and a centered <see cref="Theme.Muted"/> message when empty. Raises <see cref="RowChosen"/> on a row
+/// click or Enter, and can draw a 16px icon before a cell's text (<see cref="CellIcon"/>).
+/// </summary>
+internal class ListGrid : DataGridView
+{
+    public ListGrid()
+    {
+        VirtualMode = true;
+        ReadOnly = true;
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        // Tab leaves the table instead of walking its cells.
+        StandardTab = true;
+        AllowUserToAddRows = false;
+        AllowUserToDeleteRows = false;
+        AllowUserToResizeRows = false;
+        RowHeadersVisible = false;
+        SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        MultiSelect = false;
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        BorderStyle = BorderStyle.None;
+        BackgroundColor = Theme.Background;
+        CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        GridColor = Theme.Border;
+        RowTemplate.Height = LogicalToDeviceUnits(36);
+
+        EnableHeadersVisualStyles = false;
+        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        ColumnHeadersHeight = LogicalToDeviceUnits(32);
+        var header = ColumnHeadersDefaultCellStyle;
+        header.BackColor = header.SelectionBackColor = Theme.SurfaceAlt;
+        header.ForeColor = header.SelectionForeColor = Theme.Ink;
+        header.Font = Theme.BodySemibold;
+        header.Padding = new Padding(LogicalToDeviceUnits(8), 0, LogicalToDeviceUnits(8), 0);
+
+        DefaultCellStyle.BackColor = Theme.Background;
+        DefaultCellStyle.ForeColor = Theme.Ink;
+        DefaultCellStyle.SelectionBackColor = Theme.RedTint;
+        DefaultCellStyle.SelectionForeColor = Theme.Ink;
+        DefaultCellStyle.Font = Theme.Body;
+        DefaultCellStyle.Padding = header.Padding;
+        AlternatingRowsDefaultCellStyle.BackColor = Theme.Surface;
+    }
+
+    /// <summary>Shown centered under the header while the table has no rows.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string EmptyText { get; set; } = "";
+
+    /// <summary>
+    /// A clickable cell (see <see cref="ClickableColumn"/>) was clicked or Enter was pressed on the current row;
+    /// <see cref="DataGridViewCellEventArgs.ColumnIndex"/> is -1 for Enter.
+    /// </summary>
+    public event EventHandler<DataGridViewCellEventArgs>? RowChosen;
+
+    /// <summary>Whether a click on a row does something; data rows then show the hand cursor.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ClickableRows { get; set; } = true;
+
+    /// <summary>Which columns of a clickable row a click acts on (null: all of them).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<int, bool>? ClickableColumn { get; set; }
+
+    /// <summary>Returns the icon drawn before the text of the cell at (row, column), or null for plain text.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<int, int, Bitmap?>? CellIcon { get; set; }
+
+    /// <summary>The current row, or -1.</summary>
+    public int CurrentRowIndex => CurrentCell?.RowIndex ?? -1;
+
+    /// <summary>A typical widest price, for <see cref="AddColumn"/>.</summary>
+    public const string WidestPrice = "99.999,99 lei";
+
+    /// <summary>
+    /// A text column sharing the width by <paramref name="weight"/>, never narrower than its header or
+    /// <paramref name="widest"/>; numbers align right.
+    /// </summary>
+    public DataGridViewTextBoxColumn AddColumn(string header, int weight, bool number = false, string widest = "")
+    {
+        int text = Math.Max(TextRenderer.MeasureText(header, Theme.BodySemibold).Width,
+            TextRenderer.MeasureText(widest, Theme.Body).Width);
+        var column = new DataGridViewTextBoxColumn
+        {
+            HeaderText = header,
+            FillWeight = weight,
+            // Cell padding (8 + 8) and a little air.
+            MinimumWidth = Math.Max(LogicalToDeviceUnits(64), text + LogicalToDeviceUnits(20)),
+            SortMode = DataGridViewColumnSortMode.NotSortable,
+        };
+        if (number)
+            column.DefaultCellStyle.Alignment = column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+        Columns.Add(column);
+        return column;
+    }
+
+    /// <summary>
+    /// Replaces the rows with <paramref name="count"/> virtual rows, makes <paramref name="select"/> the current row
+    /// and, when possible, <paramref name="top"/> the first visible one.
+    /// </summary>
+    public void ShowRows(int count, int select = -1, int top = -1)
+    {
+        // Lowering RowCount removes rows one by one; Clear drops them at once.
+        Rows.Clear();
+        RowCount = count;
+        if (select >= 0 && select < count)
+            CurrentCell = Rows[select].Cells[0];
+        if (top >= 0 && top < count && Visible && DisplayedRowCount(false) > 0)
+            FirstDisplayedScrollingRowIndex = top;
+        Invalidate();
+    }
+
+    protected override void OnCellClick(DataGridViewCellEventArgs e)
+    {
+        base.OnCellClick(e);
+        if (IsClickable(e))
+            RowChosen?.Invoke(this, e);
+    }
+
+    protected override void OnCellMouseEnter(DataGridViewCellEventArgs e)
+    {
+        base.OnCellMouseEnter(e);
+        Cursor = IsClickable(e) ? Cursors.Hand : Cursors.Default;
+    }
+
+    private bool IsClickable(DataGridViewCellEventArgs e) =>
+        ClickableRows && e.RowIndex >= 0 && e.ColumnIndex >= 0 && (ClickableColumn?.Invoke(e.ColumnIndex) ?? true);
+
+    protected override void OnCellMouseLeave(DataGridViewCellEventArgs e)
+    {
+        base.OnCellMouseLeave(e);
+        Cursor = Cursors.Default;
+    }
+
+    // Enter reaches ProcessDataGridViewKey while the read-only table has focus, and ProcessDialogKey otherwise.
+    protected override bool ProcessDataGridViewKey(KeyEventArgs e) =>
+        (e.KeyData == Keys.Enter && ChooseCurrentRow()) || base.ProcessDataGridViewKey(e);
+
+    protected override bool ProcessDialogKey(Keys keyData) =>
+        (keyData == Keys.Enter && ChooseCurrentRow()) || base.ProcessDialogKey(keyData);
+
+    private bool ChooseCurrentRow()
+    {
+        if (CurrentRowIndex < 0)
+            return false;
+        RowChosen?.Invoke(this, new DataGridViewCellEventArgs(-1, CurrentRowIndex));
+        return true;
+    }
+
+    protected override void OnCellPainting(DataGridViewCellPaintingEventArgs e)
+    {
+        base.OnCellPainting(e);
+        if (e.Handled || e.RowIndex < 0 || e.ColumnIndex < 0 || e.CellStyle is null
+            || CellIcon?.Invoke(e.RowIndex, e.ColumnIndex) is not { } icon)
+            return;
+
+        e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground
+                              | DataGridViewPaintParts.Border);
+        var bounds = e.CellBounds;
+        int left = bounds.Left + e.CellStyle.Padding.Left;
+        e.Graphics!.DrawImage(icon, left, bounds.Top + (bounds.Height - icon.Height) / 2);
+        var text = Rectangle.FromLTRB(left + icon.Width + LogicalToDeviceUnits(4), bounds.Top,
+            bounds.Right - e.CellStyle.Padding.Right, bounds.Bottom);
+        var selected = (e.State & DataGridViewElementStates.Selected) != 0;
+        TextRenderer.DrawText(e.Graphics, e.FormattedValue as string, e.CellStyle.Font, text,
+            selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        e.Handled = true;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (RowCount > 0 || EmptyText.Length == 0)
+            return;
+        var area = Rectangle.FromLTRB(LogicalToDeviceUnits(16), ColumnHeadersHeight,
+            ClientSize.Width - LogicalToDeviceUnits(16), ClientSize.Height);
+        TextRenderer.DrawText(e.Graphics, EmptyText, Font, area, Theme.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+    }
+}

@@ -1,17 +1,18 @@
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// 40px bordered box around a borderless input, with an optional accessory (an icon button) on the right,
-/// so text, number and drop-down fields share one height and look. The border is <see cref="Theme.BorderStrong"/>,
-/// 2px <see cref="Theme.Ink"/> while focused and 2px <see cref="Theme.Red"/> while <see cref="HasError"/>.
+/// 40px bordered box around a borderless input, with an optional accessory (an icon button) on the right and an
+/// optional leading control (an icon) on the left, so text, number and drop-down fields share one height and look.
+/// The border is <see cref="Theme.BorderStrong"/>, 2px <see cref="Theme.Ink"/> while focused and 2px
+/// <see cref="Theme.Red"/> while <see cref="HasError"/>.
 /// </summary>
 internal sealed class InputFrame : TableLayoutPanel
 {
     private bool hasError;
 
-    public InputFrame(Control input, Control? accessory = null)
+    public InputFrame(Control input, Control? accessory = null, Control? leading = null)
     {
-        ColumnCount = 2;
+        ColumnCount = 3;
         RowCount = 1;
         Height = 40;
         BackColor = Theme.Surface;
@@ -20,19 +21,27 @@ internal sealed class InputFrame : TableLayoutPanel
         Anchor = AnchorStyles.Left | AnchorStyles.Right;
         // The border is drawn at the edges, so a width change must repaint the whole box.
         ResizeRedraw = true;
+        ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
+        if (leading != null)
+        {
+            leading.Anchor = AnchorStyles.None;
+            leading.Margin = new Padding(0, 0, 8, 0);
+            leading.Click += (_, _) => input.Focus();
+            Controls.Add(leading, 0, 0);
+        }
         // Left + Right anchors only: the cell centers the input vertically.
         input.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         input.Margin = Padding.Empty;
-        Controls.Add(input, 0, 0);
+        Controls.Add(input, 1, 0);
         if (accessory != null)
         {
             accessory.Anchor = AnchorStyles.None;
             accessory.Margin = Padding.Empty;
-            Controls.Add(accessory, 1, 0);
+            Controls.Add(accessory, 2, 0);
         }
         Click += (_, _) => input.Focus();
     }

@@ -5,6 +5,7 @@
 - English only: code, comments, commit messages, docs.
 - Comments/doc comments describe what the code does, for a developer reading it. NEVER narrate agent intent, session context, or fix history ("fixed X", "per request", "now uses Y"); put that in the commit message.
 - UI/UX work: read and follow `DESIGN.md`. All user-facing text is Romanian.
+- Every element a click acts on (buttons, tabs, dropdowns, spinner arrows, clickable table rows) shows the hand cursor (`Cursors.Hand`) on hover. Text inputs keep the I-beam.
 - The app must be flexible for any screen size: layouts resize and stay usable on small and large screens and at any DPI scaling (use anchors/docking/layout panels, no fixed-size positioning).
 
 # Project
@@ -49,9 +50,14 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 
 # Print queue
 
-- Labels per product: 1 to 100 (hard limit, `NumericUpDown`). No other confirmation for large counts.
-- From the catalog: a dialog asks how many labels to add. From a receipt: the default count is the received quantity, rounded up to a whole number and capped at 100.
-- Adding a product already in the queue adds to its count (max 100). It never creates a new row.
+- Main page: two columns. Left: the sources, tabs Produse / NIR-uri. Right: the print list (the label preview and Printează go under it).
+- Labels per product: 0 to 100 (hard limit, `NumericUpDown`). No other confirmation for large counts. A row with 0 labels is marked and not printed.
+- From the catalog: a click or Enter on a product opens the in-app label dialog (1–100, default 1). In the list, each row has an edit button (or Enter) that opens the same dialog to change the count (0–100) or remove the row, and a delete button (or Delete). A click elsewhere on a list row only selects it.
+- From a receipt: the user picks the NIR, sees its lines, then "Adaugă în listă" adds all of them. Count = received quantity rounded up to a whole number, capped at 100; a missing, zero or negative quantity (a return) gives 0. A NIR already in the list is added again with no confirmation (its counts add up); the NIR list only marks it "În listă".
+- Adding a product already in the queue adds to its count (max 100). It never creates a new row. A product without a code is identified by its name.
+- Removing a row and clearing the list always ask for confirmation.
+- The list and the NIRs added to it are saved to `queue.json` after every change and restored at startup.
+- After a successful print the list is cleared automatically.
 
 # Labels / ZPL
 

@@ -1,13 +1,15 @@
 using System.ComponentModel;
 using System.Globalization;
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Printing;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// Main window: header (logo, title, Reîncarcă, Setări), product grid, status bar. Shows the cached SmartBill data
-/// at startup and refreshes it in the background every <see cref="AutoSyncMinutes"/>.
+/// Main window: header (logo, title, Reîncarcă, Setări); two columns, the label sources on the left (Produse and
+/// NIR-uri tabs) and the print list on the right; status bar. Shows the cached SmartBill data and the saved print list
+/// at startup and refreshes the data in the background every <see cref="AutoSyncMinutes"/>.
 /// </summary>
 internal sealed class MainForm : Form
 {
@@ -20,7 +22,12 @@ internal sealed class MainForm : Form
     private readonly Button reloadButton;
     private readonly Button settingsButton;
     private readonly Panel content;
-    private readonly ProductGrid grid = new() { Dock = DockStyle.Fill };
+    private readonly TableLayoutPanel columns;
+    private readonly RadioButton productsTab;
+    private readonly CatalogPanel catalog;
+    private readonly ReceiptsPanel receipts;
+    private readonly QueuePanel queuePanel;
+    private readonly PrintQueue queue = new();
     private readonly ToolStripStatusLabel statusLabel = new();
     private readonly System.Windows.Forms.Timer syncTimer;
     private readonly CancellationTokenSource closing = new();
@@ -42,9 +49,10 @@ internal sealed class MainForm : Form
         Font = Theme.Body;
         ForeColor = Theme.Ink;
         BackColor = Theme.Background;
-        ClientSize = new Size(1000, 640);
-        MinimumSize = new Size(640, 400);
+        ClientSize = new Size(1100, 660);
+        MinimumSize = new Size(960, 560);
         StartPosition = FormStartPosition.CenterScreen;
+        WindowState = FormWindowState.Maximized;
 
         var header = new TableLayoutPanel
         {
@@ -95,8 +103,52 @@ internal sealed class MainForm : Form
         settingsButton.Click += SettingsButton_Click;
         header.Controls.Add(settingsButton, 3, 0);
 
+        var toolTips = new ToolTip(components);
+        catalog = new CatalogPanel(queue, toolTips);
+        receipts = new ReceiptsPanel(queue) { Visible = false };
+        queuePanel = new QueuePanel(queue);
+        catalog.Done += ShowDone;
+        receipts.Done += ShowDone;
+        queuePanel.Done += ShowDone;
+        queue.Changed += _ => SaveQueue();
+
+        productsTab = Tab("Pr&oduse", catalog);
+        var tabs = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 0, 16),
+        };
+        tabs.Controls.Add(productsTab);
+        tabs.Controls.Add(Tab("&NIR-uri", receipts));
+        tabs.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Border);
+            e.Graphics.DrawLine(pen, 0, tabs.Height - 1, tabs.Width, tabs.Height - 1);
+        };
+        var sourcePages = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        sourcePages.Controls.Add(catalog);
+        sourcePages.Controls.Add(receipts);
+
+        var sourceCard = Card(new Padding(0, 0, 12, 0), tabs, sourcePages);
+        var queueCard = Card(new Padding(12, 0, 0, 0), queuePanel);
+
+        columns = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(16),
+        };
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        columns.Controls.Add(sourceCard, 0, 0);
+        columns.Controls.Add(queueCard, 1, 0);
+
         content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
-        content.Controls.Add(grid);
+        content.Controls.Add(columns);
 
         var statusStrip = new StatusStrip
         {
@@ -122,8 +174,10 @@ internal sealed class MainForm : Form
     {
         base.OnLoad(e);
         settings = await SettingsStore.LoadAsync();
+        await queue.LoadAsync();
         await inventory.LoadCacheAsync();
-        grid.ShowProducts(inventory.Products);
+        ShowInventory();
+        catalog.FocusSearch();
         settingsButton.Enabled = reloadButton.Enabled = true;
         syncTimer.Interval = AutoSyncMinutes * 60_000;
         syncTimer.Start();
@@ -141,6 +195,18 @@ internal sealed class MainForm : Form
         if (keyData == Keys.F5)
         {
             reloadButton.PerformClick();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.F) && columns.Visible)
+        {
+            productsTab.Checked = true;
+            catalog.FocusSearch();
+            return true;
+        }
+        // AcceptButton is the Settings page's Save button while that page is shown.
+        if (keyData == (Keys.Control | Keys.S) && AcceptButton != null)
+        {
+            AcceptButton.PerformClick();
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -168,7 +234,7 @@ internal sealed class MainForm : Form
             AcceptButton = null;
             CancelButton = null;
             settingsButton.Visible = true;
-            grid.Visible = true;
+            columns.Visible = true;
             settingsButton.Focus();
             if (saved != null)
             {
@@ -184,11 +250,12 @@ internal sealed class MainForm : Form
             }
         };
         settingsButton.Visible = false;
-        grid.Visible = false;
+        columns.Visible = false;
         content.Controls.Add(view);
         AcceptButton = view.SaveButton;
         CancelButton = view.CloseButton;
-        view.FocusFirstField();
+        // No field is focused when the page opens; Tab enters the first one.
+        view.ClearFieldFocus();
     }
 
     /// <summary>
@@ -215,7 +282,7 @@ internal sealed class MainForm : Form
         try
         {
             await inventory.SyncAsync(settings.SmartBillToken, settings.SmartBillCif, progress, closing.Token);
-            grid.ShowProducts(inventory.Products);
+            ShowInventory();
             autoSyncPaused = false;
             ShowSynced();
         }
@@ -236,10 +303,97 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>Shows the current products and receipts; the search, selections, scroll positions and print list stay.</summary>
+    private void ShowInventory()
+    {
+        catalog.ShowProducts(inventory.Products);
+        receipts.ShowReceipts(inventory.Receipts);
+        queuePanel.ShowCatalog(inventory.Products);
+    }
+
+    private void ShowDone(string text) => SetStatus(Icons.Success, Theme.Success, text);
+
+    private async void SaveQueue()
+    {
+        try
+        {
+            await queue.SaveAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus(Icons.Warning, Theme.Warning,
+                "Lista de printare nu a putut fi salvată pe disc. Verifică spațiul liber pe disc.");
+        }
+    }
+
+    /// <summary>
+    /// A tab of the sources card: text in <see cref="Theme.Muted"/>, or <see cref="Theme.Ink"/> with a 2px red line
+    /// under it while checked; checking it shows <paramref name="page"/> and hides its sibling pages.
+    /// </summary>
+    private RadioButton Tab(string text, Control page)
+    {
+        var tab = new RadioButton
+        {
+            Text = text,
+            Appearance = Appearance.Button,
+            FlatStyle = FlatStyle.Flat,
+            Font = Theme.SectionTitle,
+            ForeColor = Theme.Muted,
+            BackColor = Theme.Surface,
+            AutoSize = true,
+            MinimumSize = new Size(0, 40),
+            Padding = new Padding(8, 0, 8, 0),
+            Margin = new Padding(0, 0, 8, 0),
+            TextAlign = ContentAlignment.MiddleCenter,
+            Cursor = Cursors.Hand,
+            Checked = page.Visible,
+        };
+        tab.FlatAppearance.BorderSize = 0;
+        tab.FlatAppearance.CheckedBackColor = Theme.Surface;
+        tab.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        tab.FlatAppearance.MouseDownBackColor = Theme.Pressed;
+        tab.CheckedChanged += (_, _) =>
+        {
+            tab.ForeColor = tab.Checked ? Theme.Ink : Theme.Muted;
+            if (tab.Checked)
+            {
+                foreach (Control sibling in page.Parent!.Controls)
+                    sibling.Visible = sibling == page;
+            }
+        };
+        tab.Paint += (_, e) =>
+        {
+            if (!tab.Checked)
+                return;
+            using var brush = new SolidBrush(Theme.Red);
+            int line = LogicalToDeviceUnits(2);
+            e.Graphics.FillRectangle(brush, 0, tab.Height - line, tab.Width, line);
+        };
+        if (tab.Checked)
+            tab.ForeColor = Theme.Ink;
+        return tab;
+    }
+
+    /// <summary>A <see cref="Theme.GroupPanel"/> filling its column with <paramref name="rows"/> stacked; the last one takes the remaining height.</summary>
+    private static TableLayoutPanel Card(Padding margin, params Control[] rows)
+    {
+        var card = Theme.GroupPanel();
+        card.AutoSize = false;
+        card.Dock = DockStyle.Fill;
+        card.Margin = margin;
+        foreach (var row in rows)
+        {
+            card.RowStyles.Add(row == rows[^1] ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
+            card.Controls.Add(row);
+        }
+        return card;
+    }
+
     private void ShowSynced()
     {
         var text = string.Create(Ro, $"Sincronizat la {inventory.SyncedAt:HH:mm} – " +
-            $"{inventory.Products.Count:N0} produse, {inventory.Receipts.Count:N0} NIR-uri.");
+            $"{RoText.Count(inventory.Products.Count, "produs", "produse")}, " +
+            $"{RoText.Count(inventory.Receipts.Count, "NIR", "NIR-uri")}.");
         if (inventory.IsDailyQuotaLow)
             SetStatus(Icons.Warning, Theme.Warning, text + " " + QuotaLowText);
         else

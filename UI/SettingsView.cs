@@ -50,9 +50,9 @@ internal sealed class SettingsView : UserControl
         ForeColor = Theme.Ink;
         BackColor = Theme.Background;
 
-        cifError = MessageLabel(Theme.Red, Icons.Error);
-        credentialsError = MessageLabel(Theme.Red, Icons.Error);
-        printerWarning = MessageLabel(Theme.Warning, Icons.Warning);
+        cifError = Theme.MessageLabel(Theme.Red, Icons.Error, DeviceDpi);
+        credentialsError = Theme.MessageLabel(Theme.Red, Icons.Error, DeviceDpi);
+        printerWarning = Theme.MessageLabel(Theme.Warning, Icons.Warning, DeviceDpi);
 
         // SmartBill
         tokenBox.Text = current.SmartBillToken;
@@ -77,6 +77,7 @@ internal sealed class SettingsView : UserControl
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Surface,
+            Cursor = Cursors.Hand,
         };
         printerBox.SelectedIndexChanged += (_, _) => printerWarning.Visible = false;
         var printer = Card("Imprimantă", "Imprimanta pe care se tipăresc etichetele.",
@@ -143,21 +144,26 @@ internal sealed class SettingsView : UserControl
         // Fill first so it is docked last, above the button bar.
         Controls.Add(scroll);
         Controls.Add(buttonBar);
+        ClearFocusOnBackgroundClick(this);
         ResumeLayout(false);
         PerformLayout();
     }
 
-    /// <summary>Puts the keyboard focus in the first field.</summary>
-    public void FocusFirstField() => printerBox.Focus();
+    /// <summary>
+    /// Takes the keyboard focus off the fields. The focus goes to the scroll area, not to the form,
+    /// because Windows sends the mouse wheel to the focused window and the form cannot scroll the page.
+    /// </summary>
+    public void ClearFieldFocus() => scroll.Focus();
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    /// <summary>A mouse press on the page background or a label (not a field or button) takes the keyboard focus off the fields.</summary>
+    private void ClearFocusOnBackgroundClick(Control parent)
     {
-        if (keyData == (Keys.Control | Keys.S))
+        parent.MouseDown += (_, _) => ClearFieldFocus();
+        foreach (Control child in parent.Controls)
         {
-            SaveButton.PerformClick();
-            return true;
+            if (child is not (InputFrame or ButtonBase))
+                ClearFocusOnBackgroundClick(child);
         }
-        return base.ProcessCmdKey(ref msg, keyData);
     }
 
     protected override async void OnLoad(EventArgs e)
@@ -230,14 +236,8 @@ internal sealed class SettingsView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
         {
-            TaskDialog.ShowDialog(ParentForm!, new TaskDialogPage
-            {
-                Caption = "PAL Labels Printer",
-                Icon = TaskDialogIcon.Error,
-                Heading = "Setările nu au fost salvate",
-                Text = "Nu s-a putut scrie în folderul aplicației. Verifică spațiul liber pe disc și încearcă din nou.",
-                Buttons = { new TaskDialogButton("Închide") },
-            });
+            MessageDialog.Error(this, "Setările nu au fost salvate",
+                "Nu s-a putut scrie în folderul aplicației. Verifică spațiul liber pe disc și încearcă din nou.");
         }
         finally
         {
@@ -310,23 +310,6 @@ internal sealed class SettingsView : UserControl
     {
         printerWarning.Text = text;
         printerWarning.Visible = true;
-    }
-
-    /// <summary>Hidden 9pt line with a 16px status icon drawn in its left padding.</summary>
-    private Label MessageLabel(Color color, string glyph)
-    {
-        var icon = Icons.Get(glyph, color, 16, DeviceDpi);
-        var label = new Label
-        {
-            AutoSize = true,
-            Font = Theme.Helper,
-            ForeColor = color,
-            Padding = new Padding(20, 0, 0, 0),
-            Margin = new Padding(0, 8, 0, 0),
-            Visible = false,
-        };
-        label.Paint += (_, e) => e.Graphics.DrawImage(icon, 0, (label.Height - icon.Height) / 2);
-        return label;
     }
 
     private static TextBox Input() => new()

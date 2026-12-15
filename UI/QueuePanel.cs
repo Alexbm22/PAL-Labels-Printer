@@ -1,0 +1,255 @@
+using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Printing;
+
+namespace PAL_Labels_Printer.UI;
+
+/// <summary>
+/// The print list: title, totals, a warning line, the rows (Cod, Denumire, Preț, Etichete, edit, delete) and Golește lista.
+/// The edit button or Enter edits a row's count in <see cref="LabelCountDialog"/>; the delete button or the Delete key
+/// removes it after a confirmation. The rest of the row only selects it. Rows whose product left the catalog, or with
+/// 0 labels, are marked.
+/// </summary>
+internal sealed class QueuePanel : UserControl
+{
+    private readonly PrintQueue queue;
+    private readonly ListGrid grid = new()
+    {
+        Dock = DockStyle.Fill,
+        Margin = new Padding(0, 16, 0, 0),
+        // The summary line above already says the list is empty.
+        EmptyText = "Alege un produs din stânga sau adaugă un NIR.",
+    };
+    private readonly DataGridViewImageColumn editColumn;
+    private readonly DataGridViewImageColumn deleteColumn;
+    private readonly Label summary;
+    private readonly Label warning;
+    private readonly Button clearButton;
+    private readonly Bitmap warningIcon;
+    private readonly Bitmap editIcon;
+    private readonly Bitmap deleteIcon;
+    private Point hoveredCell = new(-1, -1);
+    private Dictionary<string, Product> catalog = [];
+
+    /// <summary>The list was changed here; the text is the status-bar confirmation.</summary>
+    public event Action<string>? Done;
+
+    public QueuePanel(PrintQueue queue)
+    {
+        this.queue = queue;
+        Dock = DockStyle.Fill;
+        warningIcon = Icons.Get(Icons.Warning, Theme.Warning, 16, DeviceDpi);
+        editIcon = Icons.Get(Icons.Edit, Theme.Ink, 16, DeviceDpi);
+        deleteIcon = Icons.Get(Icons.Delete, Theme.Red, 16, DeviceDpi);
+        // Taller rows and 48px action cells: the whole cell is the button, so it is easy to hit.
+        grid.RowTemplate.Height = grid.LogicalToDeviceUnits(44);
+
+        grid.AddColumn("Cod", 22);
+        grid.AddColumn("Denumire", 50);
+        grid.AddColumn("Preț", 16, number: true, widest: ListGrid.WidestPrice);
+        grid.AddColumn("Etichete", 12, number: true);
+        editColumn = AddActionColumn();
+        deleteColumn = AddActionColumn();
+        grid.ClickableColumn = IsAction;
+        grid.CellMouseEnter += (_, e) => SetHovered(new Point(e.ColumnIndex, e.RowIndex));
+        grid.CellMouseLeave += (_, _) => SetHovered(new Point(-1, -1));
+        grid.CellValueNeeded += Grid_CellValueNeeded;
+        grid.CellIcon = (row, column) => column == 0 && Problem(row) != null ? warningIcon : null;
+        grid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.CellStyle != null && Problem(e.RowIndex) != null)
+                e.CellStyle.BackColor = Theme.WarningTint;
+            if (e.CellStyle != null && hoveredCell == new Point(e.ColumnIndex, e.RowIndex))
+                e.CellStyle.BackColor = e.CellStyle.SelectionBackColor = Theme.Hover;
+        };
+        grid.CellToolTipTextNeeded += (_, e) =>
+        {
+            if (e.RowIndex >= 0)
+                e.ToolTipText = e.ColumnIndex == editColumn.Index ? "Editează (Enter)"
+                    : e.ColumnIndex == deleteColumn.Index ? "Șterge (Delete)"
+                    : Problem(e.RowIndex) ?? "";
+        };
+        grid.RowChosen += (_, e) =>
+        {
+            // Only the action columns raise it on a click; Enter comes with column -1 and edits.
+            if (e.ColumnIndex == deleteColumn.Index)
+                Remove(e.RowIndex);
+            else
+                Edit(e.RowIndex);
+        };
+        grid.KeyDown += (_, e) =>
+        {
+            if (e.KeyData == Keys.Delete && grid.CurrentRowIndex >= 0)
+            {
+                Remove(grid.CurrentRowIndex);
+                e.Handled = true;
+            }
+        };
+
+        summary = new Label { AutoSize = true, Font = Theme.Helper, ForeColor = Theme.Muted, Margin = new Padding(0, 4, 0, 0) };
+        warning = Theme.MessageLabel(Theme.Warning, Icons.Warning, DeviceDpi);
+        warning.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+
+        clearButton = Theme.DestructiveButton("&Golește lista", Icons.Delete, DeviceDpi);
+        clearButton.Anchor = AnchorStyles.Left;
+        clearButton.Margin = new Padding(0, 16, 0, 0);
+        clearButton.Click += (_, _) => ClearList();
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // Explicit rows: a hidden control (the warning) gets no cell, which would shift the grid out of the stretching row.
+        layout.Controls.Add(new Label { Text = "Listă de printare", Font = Theme.SectionTitle, AutoSize = true, Margin = Padding.Empty }, 0, 0);
+        layout.Controls.Add(summary, 0, 1);
+        layout.Controls.Add(warning, 0, 2);
+        layout.Controls.Add(grid, 0, 3);
+        layout.Controls.Add(clearButton, 0, 4);
+        Controls.Add(layout);
+
+        queue.Changed += ShowQueue;
+        ShowQueue(-1);
+    }
+
+    /// <summary>An icon-only button column: 48px wide, the whole cell is the click target.</summary>
+    private DataGridViewImageColumn AddActionColumn()
+    {
+        var column = new DataGridViewImageColumn
+        {
+            HeaderText = "",
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+            Width = grid.LogicalToDeviceUnits(48),
+            Resizable = DataGridViewTriState.False,
+            SortMode = DataGridViewColumnSortMode.NotSortable,
+        };
+        // Without this an empty image cell shows the "missing image" cross.
+        column.DefaultCellStyle.NullValue = null;
+        grid.Columns.Add(column);
+        return column;
+    }
+
+    private bool IsAction(int column) => column == editColumn.Index || column == deleteColumn.Index;
+
+    /// <summary>Gives the action cell under the mouse the <see cref="Theme.Hover"/> background, like a button.</summary>
+    private void SetHovered(Point cell)
+    {
+        if (cell.Y < 0 || !IsAction(cell.X))
+            cell = new Point(-1, -1);
+        if (cell == hoveredCell)
+            return;
+        var old = hoveredCell;
+        hoveredCell = cell;
+        foreach (var c in new[] { old, cell })
+            if (c.Y >= 0 && c.Y < grid.RowCount)
+                grid.InvalidateCell(c.X, c.Y);
+    }
+
+    /// <summary>Uses a new catalog for prices and for marking rows whose product is gone. Rows are never removed.</summary>
+    public void ShowCatalog(IReadOnlyList<Product> products)
+    {
+        catalog = new Dictionary<string, Product>(products.Count);
+        foreach (var product in products)
+            catalog.TryAdd(PrintQueue.Key(product.Code, product.Name), product);
+        ShowQueue(-1);
+    }
+
+    private Product? ProductAt(int row)
+    {
+        var item = queue.Items[row];
+        return catalog.GetValueOrDefault(PrintQueue.Key(item.Code, item.Name));
+    }
+
+    private string NameAt(int row) => ProductAt(row)?.Name ?? queue.Items[row].Name;
+
+    /// <summary>Why the row is marked, or null.</summary>
+    private string? Problem(int row)
+    {
+        if (row >= queue.Items.Count)
+            return null;
+        if (ProductAt(row) is null)
+            return "Produsul nu mai există în SmartBill.";
+        return queue.Items[row].Count == 0 ? "0 etichete – nu se printează." : null;
+    }
+
+    /// <summary>Redraws the list and makes <paramref name="select"/> the current, visible row (-1: keep the position).</summary>
+    private void ShowQueue(int select)
+    {
+        var items = queue.Items;
+        int top = grid.FirstDisplayedScrollingRowIndex;
+        int current = select >= 0 ? select : Math.Min(grid.CurrentRowIndex, items.Count - 1);
+        grid.ShowRows(items.Count, current, select >= 0 ? -1 : top);
+
+        summary.Text = items.Count == 0 ? "Lista e goală."
+            : $"{RoText.Count(items.Count, "produs", "produse")} · {RoText.Count(queue.TotalLabels, "etichetă", "etichete")}";
+        clearButton.Enabled = items.Count > 0;
+
+        int missing = Enumerable.Range(0, items.Count).Count(row => ProductAt(row) is null);
+        int zero = items.Count(item => item.Count == 0);
+        var problems = new List<string>();
+        if (missing > 0)
+            problems.Add($"{RoText.Count(missing, "produs", "produse")} nu mai există în SmartBill.");
+        if (zero > 0)
+            problems.Add($"{RoText.Count(zero, "produs", "produse")} {(zero == 1 ? "are" : "au")} 0 etichete și nu se printează.");
+        warning.Text = string.Join(" ", problems);
+        warning.Visible = problems.Count > 0;
+    }
+
+    private void Edit(int row)
+    {
+        var item = queue.Items[row];
+        var name = NameAt(row);
+        using var dialog = new LabelCountDialog(editing: true, name,
+            LabelCountDialog.Details(item.Code, ProductAt(row)?.LabelPrice), item.Count, Problem(row));
+        switch (dialog.ShowOver(this))
+        {
+            case DialogResult.OK:
+                queue.SetCount(row, dialog.Count);
+                Done?.Invoke($"Modificat: {name} – {RoText.Count(dialog.Count, "etichetă", "etichete")}.");
+                break;
+            case DialogResult.Abort:
+                Remove(row);
+                break;
+        }
+        grid.Focus();
+    }
+
+    private void Remove(int row)
+    {
+        var name = NameAt(row);
+        if (MessageDialog.Confirm(this, "Scoți produsul din listă?",
+                $"{name} – {RoText.Count(queue.Items[row].Count, "etichetă", "etichete")}.", "Șterge"))
+        {
+            queue.RemoveAt(row);
+            Done?.Invoke($"S-a scos din listă: {name}.");
+        }
+        grid.Focus();
+    }
+
+    private void ClearList()
+    {
+        if (!MessageDialog.Confirm(this, "Golești lista de printare?",
+                $"Se scot {RoText.Count(queue.Items.Count, "produs", "produse")} " +
+                $"({RoText.Count(queue.TotalLabels, "etichetă", "etichete")}).", "Golește lista"))
+            return;
+        queue.Clear();
+        Done?.Invoke("Lista a fost golită.");
+    }
+
+    private void Grid_CellValueNeeded(object? sender, DataGridViewCellValueEventArgs e)
+    {
+        if (e.RowIndex >= queue.Items.Count)
+            return;
+        var item = queue.Items[e.RowIndex];
+        e.Value = e.ColumnIndex switch
+        {
+            0 => item.Code,
+            1 => NameAt(e.RowIndex),
+            2 => ProductAt(e.RowIndex) is { } product ? RoText.Price(product.LabelPrice) : "—",
+            3 => item.Count.ToString(RoText.Culture),
+            4 => editIcon,
+            _ => deleteIcon,
+        };
+    }
+}
