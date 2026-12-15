@@ -1,76 +1,89 @@
 # Project status
 
-Derived from the code on branch `feature/settings-http-client` (2026-12-14). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
+Checked against the code on branch `feature/main-page-ui` (2026-12-15). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
 
-Summary: UI shell (header with Reîncarcă/Setări, status bar, `Theme`, icon helper), the in-window Settings page with DPAPI-protected SmartBill credentials, and the SmartBill V3 client with JSON cache and background sync. Read-only product grid. No search, template or print code yet.
+**Done:** UI shell, Settings page (DPAPI credentials, printer choice), SmartBill V3 client with JSON cache and background sync, main page (catalog search, NIR import, saved print list).
+**Not started:** templates, ZPL fill, preview, printing, logging, single-file publish.
+
+## Next, in order
+
+1. Templates: import + checks, storage, "Șabloane" screen.
+2. ZPL fill (`^FH` escaping, `^CI28`, `^PQ`, barcode rules).
+3. Raw print to the spooler (one job), clear the list after success, Ctrl+P.
+4. Offline preview.
+5. Logging.
+6. Single-file self-contained publish; remove the leftover template files.
+
+Open points that block parts of this: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 ## Project skeleton
 
 | Item | Status | Notes / files |
 |---|---|---|
-| Solution + project, `net10.0-windows`, WinForms, nullable | ✅ | [PAL Labels Printer.slnx](../PAL%20Labels%20Printer.slnx), [PAL Labels Printer.csproj](../PAL%20Labels%20Printer.csproj) |
-| Entry point | ✅ | [Program.cs](../Program.cs): `ApplicationConfiguration.Initialize()` + [UI/MainForm.cs](../UI/MainForm.cs). `ApplicationHighDpiMode` = `PerMonitorV2`. |
-| App icon + window title | ✅ | `app.ico` (16–128 px, built from `UI/logo-on-dark.png`) set as `ApplicationIcon`; `MainForm` reuses it via `ExtractAssociatedIcon` for the title bar. The header draws the embedded `UI/logo-on-dark.png`. Title "PAL Labels Printer", also in `AssemblyInfo.cs`. |
-| Assembly info | 🟡 | [Properties/AssemblyInfo.cs](../Properties/AssemblyInfo.cs) with `GenerateAssemblyInfo=false`; declares `SupportedOSPlatform("windows6.1")` by hand. A legacy file; csproj properties would do the same job. |
-| Leftover template files | 🟡 | [App.config](../App.config) targets .NET Framework 4.7.2 (ignored by .NET 10). `Properties/Settings.*` and `Properties/Resources.*` are empty. `Form1` removed. |
-| `desktop.ini` | 🟡 | Untracked, contains an absolute local path. Not in `.gitignore`. |
-| NuGet packages | 🟡 | `System.Security.Cryptography.ProtectedData` (DPAPI). |
-| Single-file self-contained publish (`win-x64`) | ❌ | Deployment = copy one exe. |
-| Test project | — | Not wanted (user decision). |
+| Project: `net10.0-windows`, WinForms, nullable, `PerMonitorV2` | ✅ | [PAL Labels Printer.csproj](../PAL%20Labels%20Printer.csproj), [Program.cs](../Program.cs) (runs the `SelfCheck`s in Debug, then [UI/MainForm.cs](../UI/MainForm.cs)). |
+| App icon + title | ✅ | `app.ico` as `ApplicationIcon`, reused for the title bar; header draws the embedded `UI/logo-on-dark.png`. |
+| NuGet packages | ✅ | Only `System.Security.Cryptography.ProtectedData` (DPAPI). |
+| Leftover files | 🟡 | [App.config](../App.config) (.NET Framework 4.7.2, ignored), empty `Properties/Settings.*` and `Properties/Resources.*`, [Properties/AssemblyInfo.cs](../Properties/AssemblyInfo.cs) with `GenerateAssemblyInfo=false` (csproj properties would do the same). `desktop.ini` is untracked, holds a local path and is not in `.gitignore`. |
+| Single-file self-contained publish (`win-x64`) | ❌ | No publish properties in the csproj yet. |
+| Test project | — | Not wanted. Pure logic has `[Conditional("DEBUG")]` `SelfCheck` asserts instead. |
 | Design rules | ✅ | [DESIGN.md](../DESIGN.md), implemented by [UI/Theme.cs](../UI/Theme.cs) and [UI/Icons.cs](../UI/Icons.cs). |
 
 ## 1. Product selection
 
 | Item | Status | Notes |
 |---|---|---|
-| Product grid (virtual mode) | 🟡 | [UI/ProductGrid.cs](../UI/ProductGrid.cs): read-only Cod / Denumire / Preț (`LabelPrice`, `ro-RO`), empty-state text. Refresh keeps row index, not the product. |
-| Instant search (partial, case/diacritic-insensitive, < 100 ms) | ❌ | |
-| Pick a receipt, add all/some of its products | ❌ | Data ready: `IInventorySource.Receipts` (active, last 90 days, with lines). |
-| Print queue (product + editable count 1–100) | ❌ | |
-| Label count dialog when adding from catalog | ❌ | |
-| Count rules: round up receipt qty, cap 100, merge duplicates (by code) | ❌ | |
-| Mark queue rows whose product disappeared after refresh | ❌ | |
+| Main page: two columns, Produse / NIR-uri tabs left, print list right | ✅ | [UI/MainForm.cs](../UI/MainForm.cs). Space under the list is reserved for the preview and Printează. |
+| Product grid (virtual mode) | ✅ | [UI/ProductGrid.cs](../UI/ProductGrid.cs) on [UI/ListGrid.cs](../UI/ListGrid.cs) (shared table style, row click/Enter, cell icons). |
+| Search (partial, case/diacritic-insensitive, < 100 ms) | ✅ | [Data/ProductSearch.cs](../Data/ProductSearch.cs): precomputed normalized keys, all words must match, exact code first. [UI/CatalogPanel.cs](../UI/CatalogPanel.cs). Not yet timed on the real ~18,000-product catalog. |
+| NIR: pick, see lines, add all | ✅ | [UI/ReceiptsPanel.cs](../UI/ReceiptsPanel.cs): newest first, "În listă" mark, re-adding needs no confirmation. |
+| Print queue (count 0–100, edit, delete, clear) | ✅ | [Printing/PrintQueue.cs](../Printing/PrintQueue.cs), [UI/QueuePanel.cs](../UI/QueuePanel.cs). Edit button / Enter opens the dialog, delete button / Delete key, Golește lista; delete and clear are confirmed. Saved to `queue.json`, restored at startup. |
+| Count rules (round up NIR qty, cap 100, merge by code or name, 0 for missing/negative qty) | ✅ | `PrintQueue`, covered by `SelfCheck`. |
+| Mark rows missing after refresh or with 0 labels | ✅ | Warning icon, `WarningTint` row, summary line under the list. |
+| Label count dialog (add and edit) | ✅ | [UI/LabelCountDialog.cs](../UI/LabelCountDialog.cs). |
+| In-app dialogs (no `MessageBox`) | ✅ | [UI/OverlayDialog.cs](../UI/OverlayDialog.cs) (dim layer), [UI/MessageDialog.cs](../UI/MessageDialog.cs) (`Confirm`, `Error`). |
+| Romanian counts and prices | ✅ | [UI/RoText.cs](../UI/RoText.cs): "20 de produse", "1.234,50 lei". |
+| Clear the list after a successful print | ❌ | Comes with printing. |
 
-## 2. Labels
-
-| Item | Status | Notes |
-|---|---|---|
-| "Șabloane" screen (import, name, preview, save, rename, replace, delete) | ❌ | |
-| Import checks (placeholders, `^BC`+`{{COD}}`, `^PW`/`^LL`, `^GF` text, DPI, add `^CI28`/`^FH`) | ❌ | DPI check and printer-settings block still open. |
-| Template storage `%LocalAppData%\PAL Labels Printer\Templates\*.zpl` + `*.json` | ❌ | |
-| Fill placeholders with `^FH` escaping | ❌ | |
-| Barcode validation (empty, non-ASCII, too long) | ❌ | Long codes: auto-narrow `^BY`, warn if still too wide. |
-| Long text wrapping `^FB` | — | Set by the template author in ZebraDesigner. |
-| Offline preview (per product + batch) | ❌ | Planned: BinaryKits.Zpl.Viewer, to verify. |
-| Raw print via spooler (USB), `^PQ`, single job | ❌ | |
-| Printer choice in Settings + test print | 🟡 | Printer choice done (all installed printers, preselects ZD420/Zebra, warns when the saved one is gone). Test print postponed (see OPEN_QUESTIONS). |
-| Clear error when printer offline; queue kept | ❌ | |
-
-## 3. SmartBill integration
+## 2. Labels and printing
 
 | Item | Status | Notes |
 |---|---|---|
-| `IInventorySource` interface | ✅ | [Data/IInventorySource.cs](../Data/IInventorySource.cs), implemented by [Data/SmartBillInventory.cs](../Data/SmartBillInventory.cs). |
-| HTTP client (V3, Bearer token, CIF in path) | ✅ | [Data/SmartBillClient.cs](../Data/SmartBillClient.cs): one shared `HttpClient` (gzip), cursor pagination (`limit=100`), retry on 429/503 with `Retry-After` ≤ 60 s, daily quota from `X-RateLimit-Daily-*`, V3 error codes → `SmartBillError`. Products (services excluded) and active receipts of the last 90 days. Label price with VAT: `Product.LabelPrice`. |
-| Settings screen (token, CIF) | ✅ | [UI/SettingsView.cs](../UI/SettingsView.cs): page inside the main window (not a dialog), validation (CIF = optional RO + 2–10 digits, both-or-none), token masked with show toggle. Saving starts a sync only when the token or CIF changed. |
-| DPAPI secret storage | ✅ | [Settings/SettingsStore.cs](../Settings/SettingsStore.cs): `secrets.bin` (DPAPI, `CurrentUser`) + plain `settings.json`, atomic writes, corrupt files → defaults. |
+| "Șabloane" screen (import, name, preview, rename, replace, delete) | ❌ | |
+| Import checks (placeholders, `^BC`+`{{COD}}`, `^PW`/`^LL`, `^GF` text) | ❌ | DPI check and printer-settings block are open questions. |
+| Template storage `Templates\*.zpl` + `*.json` | ❌ | |
+| Fill placeholders (`^FH` escaping, `^CI28`, `^PQ`) | ❌ | |
+| Barcode rules (empty / non-ASCII confirm, auto-narrow `^BY`, too-wide warning) | ❌ | |
+| Text wrapping `^FB` | — | Set by the template author. |
+| Offline preview (per product + batch) | ❌ | Library is an open question. |
+| Raw print via spooler (USB), one job | ❌ | |
+| Printer-offline / spooler error message, queue kept | ❌ | |
+| Printer choice in Settings | ✅ | All installed printers, preselects ZD420/Zebra, warns when the saved one is gone. |
+| Test print | ❌ | Postponed (open question). |
 
-## 4. Offline cache and sync
-
-| Item | Status | Notes |
-|---|---|---|
-| JSON cache per entity, atomic write | ✅ | `Cache/products.json`, `Cache/receipts.json` (`{ syncedAt, items }`), via `AppPaths.WriteAtomicAsync`. A list is replaced only when fully downloaded. |
-| Show cache at startup, sync in background | ✅ | [UI/MainForm.cs](../UI/MainForm.cs) `OnLoad`; progress count in the status bar. |
-| Auto sync (fixed 60 min) + Refresh button | ✅ | WinForms timer (`MainForm.AutoSyncMinutes`), "Reîncarcă" button + F5. Receipts download first, then products. Invalid JSON from SmartBill counts as an "Offline" error. Auto sync pauses after 401/403/unknown CIF and while the daily quota is below 10%. |
-| No overlapping syncs; "Offline – date din …" status | ✅ | |
-| Refresh keeps selection, queue, scroll | ❌ | No grid or queue yet. |
-
-## 5. UI shell (per DESIGN.md)
+## 3. SmartBill
 
 | Item | Status | Notes |
 |---|---|---|
-| `Theme` colors class | ✅ | [UI/Theme.cs](../UI/Theme.cs): colors, fonts, primary/secondary/icon buttons, group panel. [UI/InputFrame.cs](../UI/InputFrame.cs): uniform 40px input box with focus/error border. |
-| Glyph icon helper (Segoe Fluent Icons) | ✅ | [UI/Icons.cs](../UI/Icons.cs): cached bitmaps, DPI-scaled at creation (not on monitor DPI change). |
-| Header / content / status bar layout | ✅ | [UI/MainForm.cs](../UI/MainForm.cs). Status bar shows sync progress, result and errors (icon + text). |
-| Keyboard shortcuts, mnemonics | ❌ | |
-| Logging (daily file in `Logs/`, 30-day retention, never secrets) | ❌ | |
+| `IInventorySource` | ✅ | [Data/IInventorySource.cs](../Data/IInventorySource.cs), implemented by [Data/SmartBillInventory.cs](../Data/SmartBillInventory.cs). |
+| V3 client | ✅ | [Data/SmartBillClient.cs](../Data/SmartBillClient.cs): one shared `HttpClient` (gzip), cursor pagination, retry on 429/503 with `Retry-After` ≤ 60 s, daily quota from `X-RateLimit-Daily-*`, V3 errors → `SmartBillError`. Products (no services) and active receipts of the last 90 days. Price with VAT: `Product.LabelPrice`. |
+| Settings page (token, CIF) | ✅ | [UI/SettingsView.cs](../UI/SettingsView.cs): inside the main window, validation (CIF = optional RO + 2–10 digits, both or none), masked token with show toggle. Saving syncs only when token or CIF changed. |
+| DPAPI secrets | ✅ | [Settings/SettingsStore.cs](../Settings/SettingsStore.cs): `secrets.bin` (DPAPI, `CurrentUser`) + `settings.json`, atomic writes, corrupt files → defaults. |
+
+## 4. Cache and sync
+
+| Item | Status | Notes |
+|---|---|---|
+| JSON cache per entity, atomic write | ✅ | `Cache/products.json`, `Cache/receipts.json` (`{ syncedAt, items }`) via `AppPaths.WriteAtomicAsync`. A list is replaced only when fully downloaded. |
+| Cache first at startup, sync in background, no overlap | ✅ | `MainForm.OnLoad`; progress count in the status bar. |
+| Auto sync every 60 min + Reîncarcă / F5 | ✅ | Receipts first, then products. Pauses after 401/403/unknown CIF and while the daily quota is below 10%. |
+| "Offline – date din …" on error | ✅ | Invalid JSON from SmartBill also counts as offline. |
+| Refresh keeps selection, queue, scroll | ✅ | Catalog (by code + scroll), NIR list (by id), print list (never loses rows). |
+
+## 5. UI shell and infrastructure
+
+| Item | Status | Notes |
+|---|---|---|
+| Theme, inputs, icons | ✅ | [UI/Theme.cs](../UI/Theme.cs) (colors, fonts, buttons, group panel), [UI/InputFrame.cs](../UI/InputFrame.cs) (40 px input with focus/error border), [UI/Icons.cs](../UI/Icons.cs) (Segoe Fluent Icons, cached, DPI-scaled at creation, not on monitor DPI change). |
+| Header / content / status bar | ✅ | Status bar shows sync progress, result and errors. |
+| Keyboard | 🟡 | F5 (Reîncarcă), Ctrl+F (search), Ctrl+S (save on the Settings page), Enter / Delete in tables, Esc clears the search, mnemonics on tabs and header buttons. Ctrl+P comes with printing. |
+| Logging (daily file in `Logs/`, 30-day retention, no secrets) | ❌ | |

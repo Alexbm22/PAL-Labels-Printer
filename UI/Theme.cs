@@ -26,6 +26,7 @@ internal static class Theme
 
     public static readonly Font Body = new("Segoe UI", 10f);
     public static readonly Font BodySemibold = new("Segoe UI Semibold", 10f);
+    public static readonly Font BodyBold = new("Segoe UI", 10f, FontStyle.Bold);
     public static readonly Font Helper = new("Segoe UI", 9f);
     public static readonly Font SectionTitle = new("Segoe UI Semibold", 12f);
     public static readonly Font HeaderTitle = new("Segoe UI Semibold", 14f);
@@ -34,7 +35,7 @@ internal static class Theme
     public static Button PrimaryButton(string text, string glyph, int dpi)
     {
         var button = BaseButton(text, glyph, Color.White, dpi);
-        button.Font = BodySemibold;
+        button.Font = BodyBold;
         button.BackColor = Red;
         button.FlatAppearance.BorderSize = 0;
         button.FlatAppearance.MouseOverBackColor = RedHover;
@@ -53,6 +54,33 @@ internal static class Theme
         button.FlatAppearance.MouseDownBackColor = Pressed;
         button.EnabledChanged += (_, _) => button.BackColor = button.Enabled ? SurfaceAlt : DisabledBg;
         return button;
+    }
+
+    /// <summary>Secondary button with red text and icon, for delete and clear actions; always confirm them.</summary>
+    public static Button DestructiveButton(string text, string glyph, int dpi)
+    {
+        var button = SecondaryButton(text, glyph, dpi);
+        button.ForeColor = Red;
+        button.Font = BodyBold;
+        button.Image = Icons.Get(glyph, Red, 20, dpi, logicalGap: 8);
+        return button;
+    }
+
+    /// <summary>9pt line in <paramref name="color"/> with a 16px status icon drawn in its left padding; starts hidden.</summary>
+    public static Label MessageLabel(Color color, string glyph, int dpi)
+    {
+        var icon = Icons.Get(glyph, color, 16, dpi);
+        var label = new Label
+        {
+            AutoSize = true,
+            Font = Helper,
+            ForeColor = color,
+            Padding = new Padding(20, 0, 0, 0),
+            Margin = new Padding(0, 8, 0, 0),
+            Visible = false,
+        };
+        label.Paint += (_, e) => e.Graphics.DrawImage(icon, 0, (label.Height - icon.Height) / 2);
+        return label;
     }
 
     /// <summary>Transparent glyph button for toolbars and field accessories; always pair it with a ToolTip.</summary>
