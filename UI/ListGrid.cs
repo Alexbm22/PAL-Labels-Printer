@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
@@ -7,6 +9,9 @@ namespace PAL_Labels_Printer.UI;
 /// </summary>
 internal class ListGrid : DataGridView
 {
+    // Message filters belong to a thread: this registers it on the UI thread that creates the first table.
+    static ListGrid() => Application.AddMessageFilter(new WheelUnderCursor());
+
     public ListGrid()
     {
         VirtualMode = true;
@@ -103,13 +108,20 @@ internal class ListGrid : DataGridView
     /// </summary>
     public void ShowRows(int count, int select = -1, int top = -1)
     {
-        // Lowering RowCount removes rows one by one; Clear drops them at once.
-        Rows.Clear();
+        // Lowering RowCount removes rows one by one; Clear drops them at once. Otherwise the rows are kept: an empty
+        // table hides its scroll bar for a moment, and the Fill columns do not come back to the same widths.
+        if (count < RowCount)
+            Rows.Clear();
         RowCount = count;
-        if (select >= 0 && select < count)
-            CurrentCell = Rows[select].Cells[0];
-        if (top >= 0 && top < count && Visible && DisplayedRowCount(false) > 0)
-            FirstDisplayedScrollingRowIndex = top;
+        if (count > 0)
+        {
+            // Starts where refilled rows start: first row current, scrolled to the top.
+            if (top < 0 && Visible && DisplayedRowCount(false) > 0)
+                FirstDisplayedScrollingRowIndex = 0;
+            CurrentCell = Rows[select >= 0 && select < count ? select : 0].Cells[0];
+            if (top >= 0 && top < count && Visible && DisplayedRowCount(false) > 0)
+                FirstDisplayedScrollingRowIndex = top;
+        }
         Invalidate();
     }
 
@@ -181,4 +193,32 @@ internal class ListGrid : DataGridView
         TextRenderer.DrawText(e.Graphics, EmptyText, Font, area, Theme.Muted,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
     }
+
+    /// <summary>
+    /// Sends the mouse wheel to the table under the cursor, so it scrolls without being clicked first. Windows sends
+    /// the wheel to the focused control; a table in another form (e.g. behind a dialog) is left alone.
+    /// </summary>
+    private sealed class WheelUnderCursor : IMessageFilter
+    {
+        private const int WM_MOUSEWHEEL = 0x020A;
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != WM_MOUSEWHEEL)
+                return false;
+            var hovered = FromChildHandle(WindowFromPoint(Cursor.Position));
+            // The table itself or one of its scroll bars.
+            if ((hovered as ListGrid ?? hovered?.Parent as ListGrid) is not { } grid
+                || grid.Handle == m.HWnd || grid.FindForm() != Form.ActiveForm)
+                return false;
+            SendMessage(grid.Handle, m.Msg, m.WParam, m.LParam);
+            return true;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 }

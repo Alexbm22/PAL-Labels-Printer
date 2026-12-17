@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace PAL_Labels_Printer.Data;
 
-internal enum SmartBillError { Auth, Forbidden, CompanyNotFound, RateLimited, Other }
+internal enum SmartBillError { Auth, Forbidden, CompanyNotFound, ProductNotFound, RateLimited, Other }
 
 /// <summary>
 /// A SmartBill error response. <see cref="Exception.Message"/> is diagnostic text for the log (status, error type,
@@ -29,6 +29,15 @@ internal sealed class SmartBillClient(string token, string cif)
     private const int PageSize = 100;
     private const int MaxAttempts = 3;
     private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
+
+    // V3 allows 60 reads per 10 s per user + company. Throttled requests get 50 of them; the other 10 are for the
+    // single-product reloads, which never wait (one per click on a product, at most ~10 per 10 s).
+    // Holds when the last throttled responses arrived (Environment.TickCount64), shared by every client instance;
+    // the gate sends one throttled request at a time.
+    private const int WindowRequests = 50;
+    private const long WindowMs = 10_000;
+    private static readonly Queue<long> RecentRequests = new();
+    private static readonly SemaphoreSlim RateGate = new(1, 1);
 
     /// <summary>camelCase names, case-insensitive; also used for the cache files.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -54,6 +63,10 @@ internal sealed class SmartBillClient(string token, string cif)
     public Task<List<Product>> GetProductsAsync(IProgress<int>? progress, CancellationToken ct) =>
         GetAllPagesAsync<Product>("products", "", p => p.Id, progress, ct);
 
+    /// <summary>One product or service by its SmartBill id (<c>prod_…</c>).</summary>
+    public Task<Product> GetProductAsync(string id, CancellationToken ct) =>
+        GetAsync<Product>("products/" + Uri.EscapeDataString(id), "", throttled: false, ct);
+
     /// <summary>Active goods receipts issued on or after <paramref name="from"/>, with their product lines.</summary>
     public Task<List<GoodsReceipt>> GetActiveReceiptsAsync(DateOnly from, CancellationToken ct) =>
         GetAllPagesAsync<GoodsReceipt>("goods-receipts",
@@ -72,7 +85,7 @@ internal sealed class SmartBillClient(string token, string cif)
         while (true)
         {
             var query = $"{filter}limit={PageSize}" + (after is null ? "" : "&after=" + Uri.EscapeDataString(after));
-            var page = await GetAsync<Page<T>>(resource, query, ct).ConfigureAwait(false);
+            var page = await GetAsync<Page<T>>(resource, query, throttled: true, ct).ConfigureAwait(false);
             var items = page.Items ?? [];
             all.AddRange(items);
             progress?.Report(all.Count);
@@ -82,17 +95,22 @@ internal sealed class SmartBillClient(string token, string cif)
         }
     }
 
-    /// <summary>GET with retry on 429/503 when Retry-After asks for at most <see cref="MaxRetryWait"/>.</summary>
-    private async Task<T> GetAsync<T>(string resource, string query, CancellationToken ct)
+    /// <summary>
+    /// GET with retry on 429/503 when Retry-After asks for at most <see cref="MaxRetryWait"/>.
+    /// <paramref name="throttled"/> sends through <see cref="SendThrottledAsync"/>; otherwise at once.
+    /// </summary>
+    private async Task<T> GetAsync<T>(string resource, string query, bool throttled, CancellationToken ct)
     {
         for (int attempt = 1; ; attempt++)
         {
             TimeSpan wait;
-            using (var request = new HttpRequestMessage(HttpMethod.Get, companyPath + resource + "?" + query))
+            using (var request = new HttpRequestMessage(HttpMethod.Get,
+                       companyPath + resource + (query.Length > 0 ? "?" + query : "")))
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-                    .ConfigureAwait(false);
+                using var response = await (throttled
+                    ? SendThrottledAsync(request, ct)
+                    : Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)).ConfigureAwait(false);
                 ReadDailyQuota(response);
 
                 if (response.IsSuccessStatusCode)
@@ -123,6 +141,38 @@ internal sealed class SmartBillClient(string token, string cif)
         }
     }
 
+    /// <summary>
+    /// Sends <paramref name="request"/> no sooner than 10 s after the response of the throttled request
+    /// <see cref="WindowRequests"/> places before it, so the server never counts more than that many in any 10 s window.
+    /// </summary>
+    private static async Task<HttpResponseMessage> SendThrottledAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        await RateGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (RecentRequests.Count == WindowRequests)
+            {
+                var wait = RecentRequests.Peek() + WindowMs - Environment.TickCount64;
+                if (wait > 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(wait), ct).ConfigureAwait(false);
+                RecentRequests.Dequeue();
+            }
+            try
+            {
+                return await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The server counted the request no later than now, whatever the outcome.
+                RecentRequests.Enqueue(Environment.TickCount64);
+            }
+        }
+        finally
+        {
+            RateGate.Release();
+        }
+    }
+
     private static async Task<SmartBillException> ErrorAsync(
         HttpResponseMessage response, string resource, CancellationToken ct)
     {
@@ -144,6 +194,7 @@ internal sealed class SmartBillClient(string token, string cif)
             HttpStatusCode.Forbidden => SmartBillError.Forbidden,
             HttpStatusCode.TooManyRequests => SmartBillError.RateLimited,
             HttpStatusCode.NotFound when errors.Any(e => e.Code == "company_not_found") => SmartBillError.CompanyNotFound,
+            HttpStatusCode.NotFound when errors.Any(e => e.Code == "product_not_found") => SmartBillError.ProductNotFound,
             _ => SmartBillError.Other,
         };
         var codes = string.Join(", ", errors.Select(e => e.Param is null ? e.Code : $"{e.Code} ({e.Param})"));

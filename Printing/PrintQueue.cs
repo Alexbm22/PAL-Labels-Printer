@@ -81,6 +81,16 @@ internal sealed class PrintQueue
     }
 
     /// <summary>
+    /// The rows that print, in list order: at least one label and a product still in the catalog
+    /// (<paramref name="productOf"/> returns null for a product that left it).
+    /// </summary>
+    public List<(Product Product, int Count)> Printable(Func<QueueItem, Product?> productOf) =>
+        [.. items.Where(item => item.Count > 0)
+            .Select(item => (Product: productOf(item), item.Count))
+            .Where(row => row.Product != null)
+            .Select(row => (row.Product!, row.Count))];
+
+    /// <summary>
     /// Labels for a receipt line: the received quantity rounded up, capped at <see cref="MaxLabels"/>;
     /// 0 when the quantity is missing, zero or negative (a return).
     /// </summary>
@@ -163,6 +173,11 @@ internal sealed class PrintQueue
         queue.RemoveAt(3);
         queue.RemoveAt(0);
         Debug.Assert(!queue.ContainsReceipt(receipt), "a receipt whose rows were all removed is no longer in the list");
+        queue.SetCount(0, 0);
+        queue.Add("G", "gone", 2);
+        var product = new Product("1", "", "y", 1m, true, 21m, "RON", false);
+        var printable = queue.Printable(item => item.Name == "gone" ? null : product);
+        Debug.Assert(printable.Count == 1 && printable[0].Count == 1, "0-label rows and products gone from the catalog are skipped");
         Debug.Assert(LabelsFor(new("n", "c", 2.5m, false)) == 3 && LabelsFor(new("n", "c", 500m, false)) == 100);
         Debug.Assert(LabelsFor(new("n", "c", -1m, false)) == 0 && LabelsFor(new("n", "c", 0m, false)) == 0);
     }

@@ -46,10 +46,13 @@ internal sealed class ProductSearch
         return result;
     }
 
-    /// <summary>Lowercase, without diacritics: ș and ş become s, ț and ţ become t, ă and â become a, î becomes i.</summary>
-    public static string Normalize(string text)
+    /// <summary>Lowercase, without diacritics (see <see cref="RemoveDiacritics"/>).</summary>
+    public static string Normalize(string text) => RemoveDiacritics(text.ToLowerInvariant());
+
+    /// <summary>The text without diacritics: ș and ş become s, ț and ţ become t, ă and â become a, î becomes i.</summary>
+    public static string RemoveDiacritics(string text)
     {
-        var decomposed = text.ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var decomposed = text.Normalize(NormalizationForm.FormD);
         var plain = new StringBuilder(decomposed.Length);
         foreach (var c in decomposed)
         {

@@ -1,13 +1,16 @@
 using System.ComponentModel;
 using System.Drawing.Printing;
 using System.Security.Cryptography;
+using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
+using PAL_Labels_Printer.Printing;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// Settings page shown inside the main window's content area: the printer and the
-/// SmartBill credentials. A centered column of cards (max 720px wide) scrolls above a fixed bar with Salvează / Anulează.
+/// Settings page shown inside the main window's content area: the printer, the label template and the
+/// SmartBill credentials. A template picked here is written to disk only by Salvează. A centered column of cards (max 720px wide) scrolls above a fixed bar with Salvează / Anulează.
 /// </summary>
 internal sealed class SettingsView : UserControl
 {
@@ -28,6 +31,15 @@ internal sealed class SettingsView : UserControl
     private readonly Label credentialsError;
     private readonly Label printerWarning;
     private readonly Button tokenToggle;
+    private readonly Label templateInfo;
+    private readonly TableLayoutPanel templateWarnings;
+    private readonly LabelPreviewView templatePreview = new(title: false);
+    private LabelTemplate? template;
+    private bool templateChanged;
+
+    // A long name shows how the name wraps; the code has two parts, of which the barcode takes the last.
+    private static readonly Product SampleProduct =
+        new("", "PAL-EXEMPLU 5941234567890", "Filtru ulei motor pentru tractor John Deere 6110 (exemplu)", 1234.5m, true, 21, "RON", false);
 
     /// <summary>Raised when the page should close: with the saved settings, or null when the user cancels.</summary>
     public event Action<AppSettings?>? Closed;
@@ -38,9 +50,13 @@ internal sealed class SettingsView : UserControl
     /// <summary>The main window's CancelButton (Esc) while this page is shown.</summary>
     public Button CloseButton { get; }
 
-    public SettingsView(AppSettings current)
+    /// <summary>The label template, including one picked on this page; saved only when <see cref="Closed"/> brings settings.</summary>
+    public LabelTemplate? Template => template;
+
+    public SettingsView(AppSettings current, LabelTemplate? template)
     {
         original = current;
+        this.template = template;
         toolTips = new ToolTip(components);
 
         SuspendLayout();
@@ -83,6 +99,30 @@ internal sealed class SettingsView : UserControl
         var printer = Card("Imprimantă", "Imprimanta pe care se tipăresc etichetele.",
             Field("Im&primantă etichete", new InputFrame(printerBox), printerWarning));
 
+        // Label template
+        templateInfo = new Label { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 16, 0, 0) };
+        var openButton = Theme.SecondaryButton("&Deschide fișier", Icons.OpenFile, DeviceDpi);
+        openButton.Anchor = AnchorStyles.Left;
+        openButton.Margin = new Padding(0, 8, 0, 0);
+        openButton.Click += OpenButton_Click;
+        toolTips.SetToolTip(openButton, "Alege fișierul .prn exportat din ZebraDesigner");
+        templateWarnings = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = Padding.Empty,
+        };
+        templateWarnings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        templatePreview.Dock = DockStyle.None;
+        templatePreview.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        templatePreview.Height = LogicalToDeviceUnits(240);
+        templatePreview.Margin = new Padding(0, 16, 0, 0);
+        var templateCard = Card("Șablon etichetă",
+            "Eticheta făcută în ZebraDesigner 3 și salvată cu „Print to File”, ca fișier .prn.",
+            templateInfo, openButton, templateWarnings, templatePreview);
+
         column = new TableLayoutPanel
         {
             AutoSize = true,
@@ -99,7 +139,7 @@ internal sealed class SettingsView : UserControl
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 16),
         });
-        foreach (var card in new[] { printer, smartBill })
+        foreach (var card in new[] { printer, templateCard, smartBill })
         {
             card.Margin = new Padding(0, 0, 0, 24);
             column.Controls.Add(card);
@@ -145,6 +185,7 @@ internal sealed class SettingsView : UserControl
         Controls.Add(scroll);
         Controls.Add(buttonBar);
         ClearFocusOnBackgroundClick(this);
+        ShowTemplate();
         ResumeLayout(false);
         PerformLayout();
     }
@@ -231,6 +272,9 @@ internal sealed class SettingsView : UserControl
         UseWaitCursor = true;
         try
         {
+            if (templateChanged)
+                await template!.SaveAsync();
+            templateChanged = false;
             await SettingsStore.SaveAsync(result);
             saved = true;
         }
@@ -246,6 +290,73 @@ internal sealed class SettingsView : UserControl
         }
         if (saved)
             Closed?.Invoke(result);
+    }
+
+    /// <summary>Reads a ZebraDesigner export; it replaces the current template on this page, and on disk at Salvează.</summary>
+    private async void OpenButton_Click(object? sender, EventArgs e)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Alege șablonul de etichetă",
+            Filter = "Export ZebraDesigner (*.prn;*.zpl)|*.prn;*.zpl|Toate fișierele (*.*)|*.*",
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        string text;
+        try
+        {
+            if (new FileInfo(dialog.FileName).Length > LabelTemplate.MaxFileBytes)
+            {
+                MessageDialog.Error(this, "Șablonul nu a fost încărcat",
+                    "Fișierul e prea mare pentru o etichetă. Alege fișierul .prn exportat din ZebraDesigner.");
+                return;
+            }
+            text = await File.ReadAllTextAsync(dialog.FileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageDialog.Error(this, "Șablonul nu a fost încărcat",
+                "Fișierul nu a putut fi citit. Verifică dacă e deschis în alt program și încearcă din nou.");
+            return;
+        }
+        if (!LabelTemplate.IsZpl(text))
+        {
+            MessageDialog.Error(this, "Șablonul nu a fost încărcat",
+                "Fișierul nu conține o etichetă ZPL. În ZebraDesigner 3 alege „Print to File” și încarcă fișierul .prn " +
+                "creat (nu fișierul de design .nlbl).");
+            return;
+        }
+        template = LabelTemplate.Parse(text, Path.GetFileName(dialog.FileName), DateTime.Now);
+        templateChanged = true;
+        ShowTemplate();
+    }
+
+    /// <summary>Shows the template's file, its import warnings and a label for <see cref="SampleProduct"/>.</summary>
+    private void ShowTemplate()
+    {
+        templateInfo.ForeColor = template is null ? Theme.Muted : Theme.Ink;
+        templateInfo.Text = template is null
+            ? "Niciun șablon încărcat. Fără șablon etichetele nu se pot previzualiza sau printa."
+            : (template.FileName ?? "template.zpl")
+              + (template.ImportedAt is { } at ? " · importat la " + at.ToString("dd.MM.yyyy HH:mm", RoText.Culture) : "")
+              + (templateChanged ? " · se păstrează când apeși Salvează" : "");
+
+        templateWarnings.SuspendLayout();
+        foreach (Control old in templateWarnings.Controls.Cast<Control>().ToList())
+            old.Dispose();
+        foreach (var text in template?.Warnings ?? [])
+        {
+            var warning = Theme.MessageLabel(Theme.Warning, Icons.Warning, DeviceDpi);
+            warning.Text = text;
+            warning.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            warning.Visible = true;
+            templateWarnings.Controls.Add(warning);
+        }
+        templateWarnings.ResumeLayout();
+
+        templatePreview.ShowLabel(template, new QueueItem(SampleProduct.Code, SampleProduct.Name, 1), SampleProduct,
+            noTemplate: "Încarcă un fișier .prn ca să vezi eticheta.");
     }
 
     private bool ValidateCif()

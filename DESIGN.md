@@ -21,13 +21,12 @@ WinForms, flat, minimal. Goal: print labels fast. If a rule blocks you, ask; do 
 | `RedTint` | `#FBE9EA` | Selected row |
 | `Ink` | `#202326` | Text, header bar |
 | `Muted` | `#5C6370` | Helper and status text |
-| `HeaderMuted` | `#A9AFB7` | Secondary text on the header only |
 | `Background` | `#F3F4F6` | Window |
 | `Surface` | `#FFFFFF` | Panels, inputs, tables |
 | `SurfaceAlt` / `Hover` / `Pressed` | `#E8EAED` / `#DDE0E4` / `#D0D4D9` | Secondary buttons, table header, status bar |
 | `Border` / `BorderStrong` | `#D3D7DC` / `#8A9099` | Panels, grid / inputs, secondary buttons |
-| `DisabledBg` / `DisabledText` | `#E4E6E9` / `#7C828A` | Disabled controls (never red) |
-| `Success` / `SuccessTint` | `#1E7B34` / `#E7F4EA` | Success |
+| `DisabledBg` | `#E4E6E9` | Disabled controls (never red) |
+| `Success` | `#1E7B34` | Success |
 | `Warning` / `WarningTint` | `#8A5300` / `#FFF4E0` | Warnings |
 
 - No red text or lines on the `Ink` header (only the logo is red there).
@@ -56,9 +55,9 @@ WinForms, flat, minimal. Goal: print labels fast. If a rule blocks you, ask; do 
 | Icon-only | Transparent, no border | Table rows, toolbars |
 
 - Hover/pressed: Red → `RedHover`/`RedPressed`; others → `Hover`/`Pressed`.
-- `FlatStyle.Flat`, square corners, `Cursors.Hand`. Height 40px (main-screen primary 48px), min width 120px.
+- `FlatStyle.Flat`, square corners, `Cursors.Hand`. Height 40px (main-screen primary 48px, and a button in the same row as it), min width 120px.
 - Label: imperative verb, max 3 words ("Printează etichetă").
-- Disabled: `DisabledBg`/`DisabledText`. Keep it visible and explain why in the ToolTip.
+- Disabled: `DisabledBg` fill, text grayed by Windows. Keep it visible and explain why in the ToolTip.
 - `AcceptButton` = primary, `CancelButton` = `Anulează`/`Închide`.
 
 ## Icons

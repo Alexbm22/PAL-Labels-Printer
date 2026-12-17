@@ -13,12 +13,12 @@ internal sealed class MessageDialog : OverlayDialog
     }
 
     /// <summary>
-    /// Asks before a destructive action: <paramref name="action"/> (red, the default, so Enter confirms) and Anulează (Esc).
-    /// Returns true when the action was chosen.
+    /// Asks before a destructive action: <paramref name="action"/> (red, with <paramref name="glyph"/>, the default, so
+    /// Enter confirms) and Anulează (Esc). Returns true when the action was chosen.
     /// </summary>
-    public static bool Confirm(Control owner, string heading, string text, string action)
+    public static bool Confirm(Control owner, string heading, string text, string action, string glyph = Icons.Delete)
     {
-        var confirm = Theme.PrimaryButton(action, Icons.Delete, owner.DeviceDpi);
+        var confirm = Theme.PrimaryButton(action, glyph, owner.DeviceDpi);
         confirm.DialogResult = DialogResult.OK;
         var cancel = Theme.SecondaryButton("A&nulează", Icons.Cancel, owner.DeviceDpi);
         cancel.DialogResult = DialogResult.Cancel;

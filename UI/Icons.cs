@@ -5,6 +5,7 @@ namespace PAL_Labels_Printer.UI;
 /// <summary>Segoe Fluent Icons glyphs (fallback Segoe MDL2 Assets, same code points) rendered to bitmaps.</summary>
 internal static class Icons
 {
+    public const string Print = "\uE749";
     public const string Settings = "\uE713";
     public const string Save = "\uE74E";
     public const string Cancel = "\uE711";
@@ -14,6 +15,7 @@ internal static class Icons
     public const string Add = "\uE710";
     public const string Edit = "\uE70F";
     public const string Delete = "\uE74D";
+    public const string OpenFile = "\uE8E5";
     public const string RadioOff = "\uECCA";
     public const string RadioOn = "\uECCB";
 
