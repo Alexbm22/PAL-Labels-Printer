@@ -15,6 +15,7 @@ namespace PAL_Labels_Printer
             UI.RoText.SelfCheck();
             Labels.ZplBarcode.SelfCheck();
             Labels.LabelTemplate.SelfCheck();
+            Labels.LabelPreview.SelfCheck();
             ApplicationConfiguration.Initialize();
             Application.Run(new MainForm());
         }

@@ -9,7 +9,6 @@ internal static class Theme
     public static readonly Color RedTint = Color.FromArgb(0xFB, 0xE9, 0xEA);
     public static readonly Color Ink = Color.FromArgb(0x20, 0x23, 0x26);
     public static readonly Color Muted = Color.FromArgb(0x5C, 0x63, 0x70);
-    public static readonly Color HeaderMuted = Color.FromArgb(0xA9, 0xAF, 0xB7);
     public static readonly Color Background = Color.FromArgb(0xF3, 0xF4, 0xF6);
     public static readonly Color Surface = Color.FromArgb(0xFF, 0xFF, 0xFF);
     public static readonly Color SurfaceAlt = Color.FromArgb(0xE8, 0xEA, 0xED);
@@ -18,9 +17,7 @@ internal static class Theme
     public static readonly Color Border = Color.FromArgb(0xD3, 0xD7, 0xDC);
     public static readonly Color BorderStrong = Color.FromArgb(0x8A, 0x90, 0x99);
     public static readonly Color DisabledBg = Color.FromArgb(0xE4, 0xE6, 0xE9);
-    public static readonly Color DisabledText = Color.FromArgb(0x7C, 0x82, 0x8A);
     public static readonly Color Success = Color.FromArgb(0x1E, 0x7B, 0x34);
-    public static readonly Color SuccessTint = Color.FromArgb(0xE7, 0xF4, 0xEA);
     public static readonly Color Warning = Color.FromArgb(0x8A, 0x53, 0x00);
     public static readonly Color WarningTint = Color.FromArgb(0xFF, 0xF4, 0xE0);
 

@@ -13,6 +13,8 @@ internal sealed class SmartBillInventory : IInventorySource
     private static string ProductsPath => Path.Combine(AppPaths.Cache, "products.json");
     private static string ReceiptsPath => Path.Combine(AppPaths.Cache, "receipts.json");
 
+    // Serializes the replacements of Products by a sync and by RefreshProductAsync, which can finish on different threads.
+    private readonly Lock productsLock = new();
     private DailyQuota? quota;
 
     public IReadOnlyList<Product> Products { get; private set; } = [];
@@ -57,13 +59,44 @@ internal sealed class SmartBillInventory : IInventorySource
                 .ToList();
             var now = DateTime.Now;
             await WriteAsync(ProductsPath, new CacheFile<Product>(now, products)).ConfigureAwait(false);
-            Products = products;
+            lock (productsLock)
+                Products = products;
             SyncedAt = now;
         }
         finally
         {
             quota = client.DailyQuota ?? quota;
         }
+    }
+
+    public async Task<Product?> RefreshProductAsync(string token, string cif, Product product, CancellationToken ct)
+    {
+        var client = new SmartBillClient(token, cif);
+        Product? latest;
+        try
+        {
+            latest = await client.GetProductAsync(product.Id, ct).ConfigureAwait(false);
+            latest = latest.IsService ? null : latest with { Code = latest.Code ?? "", Name = latest.Name ?? "" };
+        }
+        catch (SmartBillException e) when (e.Kind == SmartBillError.ProductNotFound)
+        {
+            latest = null;
+        }
+        finally
+        {
+            quota = client.DailyQuota ?? quota;
+        }
+
+        if (latest != product)
+        {
+            lock (productsLock)
+            {
+                Products = latest is null
+                    ? [.. Products.Where(p => p.Id != product.Id)]
+                    : [.. Products.Select(p => p.Id == product.Id ? latest : p)];
+            }
+        }
+        return latest;
     }
 
     private static async Task<CacheFile<T>?> ReadAsync<T>(string path)

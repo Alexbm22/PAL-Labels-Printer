@@ -12,19 +12,26 @@ internal sealed class CatalogPanel : UserControl
     private const string NoProductsText = "Nu există produse. Configurează SmartBill în Setări, apoi apasă Reîncarcă.";
 
     private readonly PrintQueue queue;
+    private readonly Func<Product, Task<Product?>> latest;
     private readonly ProductGrid grid = new() { Dock = DockStyle.Fill, Margin = new Padding(0, 16, 0, 0) };
     private readonly TextBox searchBox = new() { BorderStyle = BorderStyle.None, BackColor = Theme.Surface };
     private readonly Button clearButton;
     private readonly Label countLabel;
     private ProductSearch search = new([]);
     private int catalogCount;
+    private bool choosing;
 
     /// <summary>A product was added; the text is the status-bar confirmation.</summary>
     public event Action<string>? Done;
 
-    public CatalogPanel(PrintQueue queue, ToolTip toolTips)
+    /// <param name="latest">
+    /// Returns the product as SmartBill has it now (or as cached when SmartBill cannot answer), or null when it must
+    /// not be added. Called before the label dialog opens.
+    /// </param>
+    public CatalogPanel(PrintQueue queue, ToolTip toolTips, Func<Product, Task<Product?>> latest)
     {
         this.queue = queue;
+        this.latest = latest;
         Dock = DockStyle.Fill;
 
         clearButton = Theme.IconButton(Icons.Cancel, "Șterge căutarea", DeviceDpi);
@@ -137,11 +144,27 @@ internal sealed class CatalogPanel : UserControl
         e.SuppressKeyPress = true;
     }
 
-    /// <summary>Asks for the number of labels and adds <paramref name="product"/> to the list.</summary>
-    private void Choose(Product? product)
+    /// <summary>Gets the latest data of <paramref name="product"/>, asks for the number of labels and adds it to the list.</summary>
+    private async void Choose(Product? product)
     {
-        if (product is null)
+        if (product is null || choosing)
             return;
+        choosing = true;
+        UseWaitCursor = true;
+        try
+        {
+            product = await latest(product);
+        }
+        finally
+        {
+            choosing = false;
+            UseWaitCursor = false;
+        }
+        if (product is null)
+        {
+            FocusSearch();
+            return;
+        }
         int index = queue.IndexOf(product.Code, product.Name);
         var note = index < 0 ? null
             : $"Deja în listă: {RoText.Count(queue.Items[index].Count, "etichetă", "etichete")}. " +

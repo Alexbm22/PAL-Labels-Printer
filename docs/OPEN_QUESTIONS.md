@@ -9,9 +9,12 @@ Anything listed here is NOT decided. Do not implement a guess.
 
 ## Labels
 
-- **Product name longer than 3 lines**: the preview draws every line; the printer (per the `^FB` docs) prints the extra text over the 3rd line. Not seen on a printed label yet. Options: accept it, or the app shortens the name with "…".
+- **Barcodes of 14–31 characters** print at `^BY1` (0,125 mm bars) to fit 50 mm. Not tried with the shop scanner. If they do not scan: accept it, or a larger label / shorter codes.
+
+- **Preview vs. a real ZD420 print**: the preview is matched to Labelary, not to a printed label. To check on paper: font 0 prints '-' as a long dash with space around it (as Labelary does; the preview and `FitText` assume it), and the imported template's `^A@N,23,22,TT0003M_` code text prints in Swiss 721 (preview: Arial). If the printer has no Swiss 721, that text prints in another font. `FitCode` measures every font with font 0 widths, so a Swiss 721 code text, about 15% wider, can still run off the label.
 
 ## SmartBill
 
 - **CIF with "RO" prefix**: Settings accept `RO12345678` and `12345678`. Not verified whether the V3 path accepts the prefix; a wrong form shows "CIF-ul nu a fost găsit în SmartBill".
+- **Latest data when adding a NIR**: a product added from the catalog is reloaded from SmartBill first; the lines added with "Adaugă în listă" are not (they print with the catalog data of the last sync, at most ~1 h old). Reloading them would cost one request per line (receipt lines carry only code and name, so the id comes from the catalog) and a wait of seconds for a large NIR.
 - **Products with `currency` other than RON**: `LabelPrice` is in that currency, but the label shows "lei". Not handled yet.

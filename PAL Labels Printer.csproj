@@ -8,12 +8,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="UI\logo-on-dark.png" LogicalName="logo-on-dark.png" />
+    <EmbeddedResource Include="Labels\font0-preview.otf" LogicalName="font0-preview.otf" />
   </ItemGroup>
 
   <ItemGroup>

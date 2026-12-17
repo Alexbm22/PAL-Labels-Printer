@@ -8,7 +8,7 @@ namespace PAL_Labels_Printer.UI;
 /// </summary>
 internal abstract class OverlayDialog : Form
 {
-    // 488 px wide with the 24 px padding: room for three buttons on one row.
+    // At least 488 px wide with the 24 px padding.
     protected const int ContentWidth = 440;
 
     /// <summary>The single column the dialog's rows are added to; the title row is already in it.</summary>
@@ -38,8 +38,9 @@ internal abstract class OverlayDialog : Form
             Margin = Padding.Empty,
             // The form's own Padding would only apply to docked children.
             Padding = new Padding(24),
+            // No maximum width: text rows wrap at ContentWidth, but a button row wider than that (larger fonts,
+            // DPI scaling) widens the dialog instead of overlapping its buttons.
             MinimumSize = new Size(ContentWidth + 48, 0),
-            MaximumSize = new Size(ContentWidth + 48, 0),
         };
         Content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         // The layout covers the whole borderless form, so the 1px border is drawn on it.

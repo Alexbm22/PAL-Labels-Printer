@@ -1,13 +1,15 @@
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
 using PAL_Labels_Printer.Printing;
 
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// The print list: title, totals, a warning line, the rows (Cod, Denumire, Preț, Etichete, edit, delete) and Golește lista.
+/// The print list: title, totals, a warning line, the rows (Cod, Denumire, Preț, Etichete, edit, delete), then Golește lista
+/// with the Printează button next to it.
 /// The edit button or Enter edits a row's count in <see cref="LabelCountDialog"/>; the delete button or the Delete key
-/// removes it after a confirmation. The rest of the row only selects it. Rows whose product left the catalog, or with
-/// 0 labels, are marked.
+/// removes it after a confirmation. The rest of the row only selects it. Rows whose product left the catalog, with
+/// 0 labels, or whose code makes no barcode or one too wide for the label, are marked.
 /// </summary>
 internal sealed class QueuePanel : UserControl
 {
@@ -29,6 +31,7 @@ internal sealed class QueuePanel : UserControl
     private readonly Bitmap deleteIcon;
     private Point hoveredCell = new(-1, -1);
     private Dictionary<string, Product> catalog = [];
+    private LabelTemplate? template;
 
     /// <summary>The list was changed here; the text is the status-bar confirmation.</summary>
     public event Action<string>? Done;
@@ -39,7 +42,8 @@ internal sealed class QueuePanel : UserControl
     /// </summary>
     public event Action<QueueItem?, Product?>? CurrentChanged;
 
-    public QueuePanel(PrintQueue queue)
+    /// <param name="printButton">The main window's Printează button, placed next to Golește lista.</param>
+    public QueuePanel(PrintQueue queue, Button printButton)
     {
         this.queue = queue;
         Dock = DockStyle.Fill;
@@ -98,8 +102,22 @@ internal sealed class QueuePanel : UserControl
 
         clearButton = Theme.DestructiveButton("&Golește lista", Icons.Delete, DeviceDpi);
         clearButton.Anchor = AnchorStyles.Left;
-        clearButton.Margin = new Padding(0, 16, 0, 0);
+        clearButton.Margin = new Padding(0, 0, 8, 0);
+        // A button beside the main-screen primary takes its size, so the pair lines up.
+        clearButton.MinimumSize = printButton.MinimumSize;
         clearButton.Click += (_, _) => ClearList();
+        printButton.Anchor = AnchorStyles.Left;
+        printButton.Margin = Padding.Empty;
+        var buttons = new TableLayoutPanel
+        {
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 16, 0, 0),
+        };
+        buttons.Controls.Add(clearButton, 0, 0);
+        buttons.Controls.Add(printButton, 1, 0);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = Padding.Empty };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -113,7 +131,7 @@ internal sealed class QueuePanel : UserControl
         layout.Controls.Add(summary, 0, 1);
         layout.Controls.Add(warning, 0, 2);
         layout.Controls.Add(grid, 0, 3);
-        layout.Controls.Add(clearButton, 0, 4);
+        layout.Controls.Add(buttons, 0, 4);
         Controls.Add(layout);
 
         queue.Changed += ShowQueue;
@@ -162,11 +180,17 @@ internal sealed class QueuePanel : UserControl
         ShowQueue(-1);
     }
 
-    private Product? ProductAt(int row)
+    /// <summary>Uses a new label template to mark codes whose barcode does not fit the label.</summary>
+    public void ShowTemplate(LabelTemplate? value)
     {
-        var item = queue.Items[row];
-        return catalog.GetValueOrDefault(PrintQueue.Key(item.Code, item.Name));
+        template = value;
+        ShowQueue(-1);
     }
+
+    /// <summary>The catalog product of a list row; null when it left the catalog.</summary>
+    public Product? ProductOf(QueueItem item) => catalog.GetValueOrDefault(PrintQueue.Key(item.Code, item.Name));
+
+    private Product? ProductAt(int row) => ProductOf(queue.Items[row]);
 
     private string NameAt(int row) => ProductAt(row)?.Name ?? queue.Items[row].Name;
 
@@ -175,10 +199,20 @@ internal sealed class QueuePanel : UserControl
     {
         if (row >= queue.Items.Count)
             return null;
-        if (ProductAt(row) is null)
+        if (ProductAt(row) is not { } product)
             return "Produsul nu mai există în SmartBill.";
-        return queue.Items[row].Count == 0 ? "0 etichete – nu se printează." : null;
+        if (queue.Items[row].Count == 0)
+            return "0 etichete – nu se printează.";
+        if (!HasBarcode(product))
+            return NoBarcodeText;
+        return template?.BarcodeTooWide(product.Code) == true ? TooWideText : null;
     }
+
+    private const string NoBarcodeText = "Cod gol sau cu caractere speciale – se printează fără cod de bare.";
+    private const string TooWideText = "Cod prea lung – codul de bare nu încape pe etichetă.";
+
+    /// <summary>False when the product's code cannot be a barcode: its label prints without one.</summary>
+    public static bool HasBarcode(Product product) => LabelTemplate.IsBarcodeCode(LabelTemplate.BarcodeValue(product.Code));
 
     /// <summary>Redraws the list and makes <paramref name="select"/> the current, visible row (-1: keep the position).</summary>
     private void ShowQueue(int select)
@@ -199,6 +233,12 @@ internal sealed class QueuePanel : UserControl
             problems.Add($"{RoText.Count(missing, "produs", "produse")} nu mai există în SmartBill.");
         if (zero > 0)
             problems.Add($"{RoText.Count(zero, "produs", "produse")} {(zero == 1 ? "are" : "au")} 0 etichete și nu se printează.");
+        int noBarcode = Enumerable.Range(0, items.Count).Count(row => Problem(row) == NoBarcodeText);
+        if (noBarcode > 0)
+            problems.Add($"{RoText.Count(noBarcode, "produs", "produse")} fără cod de bare valid.");
+        int tooWide = Enumerable.Range(0, items.Count).Count(row => Problem(row) == TooWideText);
+        if (tooWide > 0)
+            problems.Add($"{RoText.Count(tooWide, "produs", "produse")} cu cod prea lung pentru etichetă.");
         warning.Text = string.Join(" ", problems);
         warning.Visible = problems.Count > 0;
         RaiseCurrentChanged();

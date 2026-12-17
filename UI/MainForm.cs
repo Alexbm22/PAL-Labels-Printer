@@ -9,7 +9,7 @@ namespace PAL_Labels_Printer.UI;
 
 /// <summary>
 /// Main window: header (logo, title, Reîncarcă, Setări); two columns, the label sources on the left (Produse and
-/// NIR-uri tabs) and, on the right, the print list with the label preview of its current row under it; status bar. Shows the cached SmartBill data and the saved print list
+/// NIR-uri tabs) and, on the right, the print list (with Printează) and the label preview of its current row under it; status bar. Shows the cached SmartBill data and the saved print list
 /// at startup and refreshes the data in the background every <see cref="AutoSyncMinutes"/>.
 /// </summary>
 internal sealed class MainForm : Form
@@ -17,11 +17,16 @@ internal sealed class MainForm : Form
     // A sync costs ~190 requests; hourly is ~4,600 of the 50,000 daily requests shared with the company's other integrations.
     private const int AutoSyncMinutes = 60;
 
+    // How long a click on a product waits for SmartBill before the cached product is used.
+    private const int ProductCheckSeconds = 5;
+    private const string ProductCheckText = "Se verifică produsul în SmartBill…";
+
     private static readonly CultureInfo Ro = CultureInfo.GetCultureInfo("ro-RO");
 
     private readonly Container components = new();
     private readonly Button reloadButton;
     private readonly Button settingsButton;
+    private readonly Button printButton;
     private readonly Panel content;
     private readonly TableLayoutPanel columns;
     private readonly RadioButton productsTab;
@@ -40,6 +45,7 @@ internal sealed class MainForm : Form
     // The print list's current row, kept to redraw its preview when the template changes.
     private (QueueItem? Item, Product? Product) current;
     private bool syncing;
+    private bool printing;
 
     // Set by errors that the same settings cannot fix (401, 403, unknown CIF); cleared by a save or a successful sync.
     private bool autoSyncPaused;
@@ -110,9 +116,16 @@ internal sealed class MainForm : Form
         header.Controls.Add(settingsButton, 3, 0);
 
         var toolTips = new ToolTip(components);
-        catalog = new CatalogPanel(queue, toolTips);
+        printButton = Theme.PrimaryButton("&Printează", Icons.Print, DeviceDpi);
+        printButton.MinimumSize = new Size(160, 48);
+        printButton.Enabled = false;
+        printButton.Click += async (_, _) => await PrintAsync();
+        toolTips.SetToolTip(printButton, "Printează (Ctrl+P)");
+        queue.Changed += _ => printButton.Enabled = !printing && queue.Items.Count > 0;
+
+        catalog = new CatalogPanel(queue, toolTips, LatestAsync);
         receipts = new ReceiptsPanel(queue) { Visible = false };
-        queuePanel = new QueuePanel(queue);
+        queuePanel = new QueuePanel(queue, printButton);
         catalog.Done += ShowDone;
         receipts.Done += ShowDone;
         queuePanel.Done += ShowDone;
@@ -199,10 +212,12 @@ internal sealed class MainForm : Form
         settings = await SettingsStore.LoadAsync();
         await queue.LoadAsync();
         template = await LabelTemplate.LoadAsync();
+        queuePanel.ShowTemplate(template);
         await inventory.LoadCacheAsync();
         ShowInventory();
         catalog.FocusSearch();
         settingsButton.Enabled = reloadButton.Enabled = true;
+        printButton.Enabled = queue.Items.Count > 0;
         syncTimer.Interval = AutoSyncMinutes * 60_000;
         syncTimer.Start();
         await SyncNowAsync(manual: false);
@@ -219,6 +234,11 @@ internal sealed class MainForm : Form
         if (keyData == Keys.F5)
         {
             reloadButton.PerformClick();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.P) && columns.Visible)
+        {
+            printButton.PerformClick();
             return true;
         }
         if (keyData == (Keys.Control | Keys.F) && columns.Visible)
@@ -266,6 +286,7 @@ internal sealed class MainForm : Form
                                          || saved.SmartBillCif != settings.SmartBillCif;
                 settings = saved;
                 template = view.Template;
+                queuePanel.ShowTemplate(template);
                 preview.ShowLabel(template, current.Item, current.Product);
                 autoSyncPaused = false;
                 // With new credentials the sync result is the confirmation; otherwise this message stays visible.
@@ -329,6 +350,46 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// The product as SmartBill has it now, also shown from then on in the catalog and the print list. The cached
+    /// product when SmartBill is not set up, has refused these credentials, or gives no answer within
+    /// <see cref="ProductCheckSeconds"/>; null when SmartBill no longer has it or the window is closing.
+    /// </summary>
+    private async Task<Product?> LatestAsync(Product product)
+    {
+        if (!settings.HasSmartBillCredentials || autoSyncPaused || string.IsNullOrEmpty(product.Id))
+            return product;
+
+        var (oldIcon, oldText) = (statusLabel.Image, statusLabel.Text);
+        SetStatus(Icons.Info, Theme.Muted, ProductCheckText);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(ProductCheckSeconds));
+        try
+        {
+            var latest = await inventory.RefreshProductAsync(
+                settings.SmartBillToken, settings.SmartBillCif, product, timeout.Token);
+            if (latest != product)
+                ShowInventory();
+            // Unless a sync has written a newer status meanwhile.
+            if (statusLabel.Text == ProductCheckText)
+                (statusLabel.Image, statusLabel.Text) = (oldIcon, oldText);
+            if (latest is null)
+                MessageDialog.Error(this, "Produsul nu mai există în SmartBill",
+                    $"„{product.Name}” nu mai este în catalogul SmartBill, așa că nu poate fi adăugat în listă.");
+            return latest;
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is SmartBillException or HttpRequestException or OperationCanceledException)
+        {
+            // OperationCanceledException here is the time limit or the HttpClient timeout.
+            ShowSyncError((ex as SmartBillException)?.Kind);
+            return product;
+        }
+    }
+
     /// <summary>Shows the current products and receipts; the search, selections, scroll positions and print list stay.</summary>
     private void ShowInventory()
     {
@@ -338,6 +399,96 @@ internal sealed class MainForm : Form
     }
 
     private void ShowDone(string text) => SetStatus(Icons.Success, Theme.Success, text);
+
+    /// <summary>
+    /// Sends the print list to the printer chosen in Settings as one job, then clears the list. Rows with 0 labels or
+    /// whose product left SmartBill are not printed; products without a valid barcode print only after a confirmation.
+    /// On any failure the list stays and a dialog says what to do.
+    /// </summary>
+    private async Task PrintAsync()
+    {
+        if (printing)
+            return;
+        if (template is null)
+        {
+            MessageDialog.Error(this, "Nu există un șablon de etichetă", "Încarcă șablonul în Setări.");
+            return;
+        }
+        if (settings.PrinterName is not { Length: > 0 } printer)
+        {
+            MessageDialog.Error(this, "Nu este aleasă o imprimantă", "Alege imprimanta de etichete în Setări.");
+            return;
+        }
+        var rows = queue.Printable(queuePanel.ProductOf);
+        if (rows.Count == 0)
+        {
+            MessageDialog.Error(this, "Nu e nimic de printat",
+                "Produsele din listă au 0 etichete sau nu mai există în SmartBill.");
+            return;
+        }
+        int noBarcode = rows.Count(row => !QueuePanel.HasBarcode(row.Product));
+        if (noBarcode > 0 && !MessageDialog.Confirm(this, "Printezi fără cod de bare?",
+                $"{RoText.Count(noBarcode, "produs are", "produse au")} codul gol sau cu caractere speciale " +
+                "și se printează fără cod de bare.", "&Printează", Icons.Print))
+            return;
+
+        int labels = rows.Sum(row => row.Count);
+        int skipped = queue.Items.Count - rows.Count;
+        var job = template.Job(rows.Select(row =>
+            (row.Product.Name, row.Product.Code, RoText.Price(row.Product.LabelPrice), row.Count)));
+        var document = "PAL Labels Printer – " + RoText.Count(labels, "etichetă", "etichete");
+
+        // The list cannot change between sending it and clearing it.
+        printing = true;
+        printButton.Enabled = settingsButton.Enabled = columns.Enabled = false;
+        UseWaitCursor = true;
+        SetStatus(Icons.Info, Theme.Muted, "Se printează…");
+        try
+        {
+            bool sent = await Task.Run(() =>
+            {
+                if (RawPrinter.IsOffline(printer))
+                    return false;
+                RawPrinter.Send(printer, document, job);
+                return true;
+            });
+            if (!sent)
+            {
+                SetStatus(Icons.Warning, Theme.Warning, "Etichetele nu s-au printat: imprimanta nu răspunde.");
+                MessageDialog.Error(this, "Imprimanta nu răspunde",
+                    "Pornește imprimanta, verifică cablul USB și că imprimanta nu e pusă pe pauză în Windows, " +
+                    "apoi încearcă din nou. Lista de printare a rămas neschimbată.");
+                return;
+            }
+            queue.Clear();
+            var text = $"S-au trimis {RoText.Count(labels, "etichetă", "etichete")} la imprimantă.";
+            if (skipped > 0)
+                text += $" {RoText.Count(skipped, "produs nu s-a", "produse nu s-au")} printat " +
+                        "(0 etichete sau lipsă din SmartBill).";
+            SetStatus(Icons.Success, Theme.Success, text);
+        }
+        catch (Win32Exception ex)
+        {
+            SetStatus(Icons.Warning, Theme.Warning, "Etichetele nu s-au printat.");
+            MessageDialog.Error(this, "Etichetele nu s-au printat", PrintErrorText(ex.NativeErrorCode, printer) +
+                " Lista de printare a rămas neschimbată.");
+        }
+        finally
+        {
+            printing = false;
+            UseWaitCursor = false;
+            columns.Enabled = settingsButton.Enabled = true;
+            printButton.Enabled = queue.Items.Count > 0;
+        }
+    }
+
+    /// <summary>What a Windows print error means for the user; the exception's own text is never shown.</summary>
+    private static string PrintErrorText(int code, string printer) => code switch
+    {
+        1801 => $"Imprimanta „{printer}” nu mai este instalată în Windows. Alege imprimanta în Setări.",
+        1722 => "Serviciul de printare Windows nu rulează. Repornește calculatorul și încearcă din nou.",
+        _ => string.Create(CultureInfo.InvariantCulture, $"Windows nu a acceptat lucrarea de printare (cod {code})."),
+    };
 
     private async void SaveQueue()
     {
