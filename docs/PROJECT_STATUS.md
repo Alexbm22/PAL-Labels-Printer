@@ -2,17 +2,15 @@
 
 Checked against the code on branch `feature/main-page-ui` (2026-12-15). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
 
-**Done:** UI shell, Settings page (DPAPI credentials, printer choice), SmartBill V3 client with JSON cache and background sync, main page (catalog search, NIR import, saved print list).
-**Not started:** templates, ZPL fill, preview, printing, logging, single-file publish.
+**Done:** UI shell, Settings page (DPAPI credentials, printer choice, label template import), SmartBill V3 client with JSON cache and background sync, main page (catalog search, NIR import, saved print list, label preview), ZPL fill for one label.
+**Not started:** printing, logging, single-file publish.
 
 ## Next, in order
 
-1. Templates: import + checks, storage, "Șabloane" screen.
-2. ZPL fill (`^FH` escaping, `^CI28`, `^PQ`, barcode rules).
-3. Raw print to the spooler (one job), clear the list after success, Ctrl+P.
-4. Offline preview.
-5. Logging.
-6. Single-file self-contained publish; remove the leftover template files.
+1. Print job: `^PQ`, settings block once without `^JUS`, queue-row barcode warnings (no barcode / too wide).
+2. Raw print to the spooler (one job), remove the printed rows after success, Ctrl+P.
+3. Logging.
+4. Single-file self-contained publish; remove the leftover template files.
 
 Open points that block parts of this: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
@@ -48,13 +46,13 @@ Open points that block parts of this: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 | Item | Status | Notes |
 |---|---|---|
-| "Șabloane" screen (import, name, preview, rename, replace, delete) | ❌ | |
-| Import checks (placeholders, `^BC`+`{{COD}}`, `^PW`/`^LL`, `^GF` text) | ❌ | DPI check and printer-settings block are open questions. |
-| Template storage `Templates\*.zpl` + `*.json` | ❌ | |
-| Fill placeholders (`^FH` escaping, `^CI28`, `^PQ`) | ❌ | |
-| Barcode rules (empty / non-ASCII confirm, auto-narrow `^BY`, too-wide warning) | ❌ | |
-| Text wrapping `^FB` | — | Set by the template author. |
-| Offline preview (per product + batch) | ❌ | Library is an open question. |
+| Template import in Settings (one template, replace, preview) | ✅ | Card "Șablon etichetă" in [UI/SettingsView.cs](../UI/SettingsView.cs): Deschide fișier (`.prn`/`.zpl`), file name + import date, warnings, preview with a fixed sample product. Refuses files without `^XA` (e.g. `.nlbl`) or over 5 MB. Written only by Salvează; the main preview redraws after saving. Checked in the app (import of the sample); Salvează with a new template not yet clicked through. |
+| Import checks (placeholders, `^BC`+`{{COD}}`, `^PW`/`^LL`, `^GF` text) | ✅ | `LabelTemplate.Warnings`, covered by `SelfCheck`. The `^PW`/`^LL` ≠ 400×320 warning is the DPI check (a 300 dpi export is 591×472). No check yet that the wrapped name (3 lines) stays clear of the fields below it. Reference export from ZebraDesigner 3 (ZD420-203dpi driver): [samples/eticheta-50x40.prn](samples/eticheta-50x40.prn), source design `eticheta-50x40.nlbl`. It shows: UTF-8 BOM, then `0x10` + `CT~~CD,~CC^~CT~`; a settings block; `^PW400`/`^LL320`; fields as `^FH\^CI28^FD{{…}}^FS^CI27` (the `^FH` indicator is `\`, not `_`); barcode data `^FD>:{{COD}}` (Code 128 subset B start code before the placeholder); `^PQ1,0,1,Y`; printer font `^A0`, no `^GF`. A left-aligned text has a fixed `^FT` x and no `^FB`. A center-aligned text is exported as `^FT…^FB<width>,1,10,C`, so the printer centers it for any length (used for `{{PRET}}`). Font 0 text in a centered `^FB` renders about 7 dots left of center, so the sample's price box is moved right 0,88 mm (`^FT13,…^FB387`); measured on Labelary renders, not on a printed label. |
+| Template storage `Templates\template.zpl` + `template.json` | ✅ | `LabelTemplate.SaveAsync` / `LoadAsync`, atomic writes; missing or corrupt metadata only loses the file name and date. |
+| Fill placeholders (`^FH` escaping, `^CI28`, `^PQ`) | 🟡 | [Labels/LabelTemplate.cs](../Labels/LabelTemplate.cs) `Fill`: format block only (settings block left out), no diacritics, `^FH` character read per field (`^FH_` added when missing), `^CI28` per text field, `>` → `><` in barcode data, barcode = last part of a code with spaces or commas (`BarcodeValue`), name wrapping, `^BY` narrowing then `ZplBarcode.Center`, barcode field removed for an empty or non-ASCII code. `SelfCheck` on the sample export. `^PQ` and the print job (settings block once, no `^JUS`) come with printing. |
+| Barcode rules (empty / non-ASCII confirm, auto-narrow `^BY`, too-wide warning, center per product) | 🟡 | Centering done: [Labels/ZplBarcode.cs](../Labels/ZplBarcode.cs) (`Center`, `Width`, `SelfCheck`), checked on renders of 2-, 8- and 13-character codes. Not yet called by a fill step. The rest is missing. |
+| Text wrapping `^FB` | ✅ | The app adds `^FB` to `{{DENUMIRE}}` when it has none: 3 lines, 6 extra dots between lines. Checked on renders, not on a printed label (what the printer does with a 4th line is untested). |
+| Offline preview (current row of the print list) | ✅ | [Labels/LabelPreview.cs](../Labels/LabelPreview.cs) (BinaryKits.Zpl.Viewer 1.3.1, off the UI thread, drawn at 2 pixels per dot and scaled down so text stays sharp), [UI/LabelPreviewView.cs](../UI/LabelPreviewView.cs): card under the print list (60/40 split of the right column), scales the label to its space; messages for no template, no row, product gone. Template read from `Templates/template.zpl` until the Settings import exists. The viewer ignores the `^FB` line limit (draws every line) and does not draw `><` as `>`. It pulls `SixLabors.ImageSharp` 3.1.12 (known vulnerabilities in image decoders, build warnings NU1902/NU1903); the viewer does not call it directly, and pinning 3.2.x would make it a direct dependency under the Six Labors Split License. Single-file publish will need `IncludeNativeLibrariesForSelfExtract` (SkiaSharp). |
 | Raw print via spooler (USB), one job | ❌ | |
 | Printer-offline / spooler error message, queue kept | ❌ | |
 | Printer choice in Settings | ✅ | All installed printers, preselects ZD420/Zebra, warns when the saved one is gone. |

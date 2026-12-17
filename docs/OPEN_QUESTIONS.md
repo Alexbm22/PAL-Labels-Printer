@@ -9,8 +9,7 @@ Anything listed here is NOT decided. Do not implement a guess.
 
 ## Labels
 
-- DPI check on template import and handling of the printer-settings block in exported ZPL.
-- Offline preview library (BinaryKits.Zpl.Viewer planned, to verify).
+- **Product name longer than 3 lines**: the preview draws every line; the printer (per the `^FB` docs) prints the extra text over the 3rd line. Not seen on a printed label yet. Options: accept it, or the app shortens the name with "…".
 
 ## SmartBill
 

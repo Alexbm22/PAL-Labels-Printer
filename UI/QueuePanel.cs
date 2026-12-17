@@ -33,6 +33,12 @@ internal sealed class QueuePanel : UserControl
     /// <summary>The list was changed here; the text is the status-bar confirmation.</summary>
     public event Action<string>? Done;
 
+    /// <summary>
+    /// The current row, its product or its price may have changed: the current row's item and catalog product
+    /// (null when it left the catalog), or two nulls when no row is current.
+    /// </summary>
+    public event Action<QueueItem?, Product?>? CurrentChanged;
+
     public QueuePanel(PrintQueue queue)
     {
         this.queue = queue;
@@ -53,6 +59,7 @@ internal sealed class QueuePanel : UserControl
         grid.CellMouseEnter += (_, e) => SetHovered(new Point(e.ColumnIndex, e.RowIndex));
         grid.CellMouseLeave += (_, _) => SetHovered(new Point(-1, -1));
         grid.CellValueNeeded += Grid_CellValueNeeded;
+        grid.CurrentCellChanged += (_, _) => RaiseCurrentChanged();
         grid.CellIcon = (row, column) => column == 0 && Problem(row) != null ? warningIcon : null;
         grid.CellFormatting += (_, e) =>
         {
@@ -194,6 +201,15 @@ internal sealed class QueuePanel : UserControl
             problems.Add($"{RoText.Count(zero, "produs", "produse")} {(zero == 1 ? "are" : "au")} 0 etichete și nu se printează.");
         warning.Text = string.Join(" ", problems);
         warning.Visible = problems.Count > 0;
+        RaiseCurrentChanged();
+    }
+
+    private void RaiseCurrentChanged()
+    {
+        // The grid raises CurrentCellChanged while its rows are being replaced, with an index from the old rows.
+        int row = grid.CurrentRowIndex;
+        bool valid = row >= 0 && row < queue.Items.Count;
+        CurrentChanged?.Invoke(valid ? queue.Items[row] : null, valid ? ProductAt(row) : null);
     }
 
     private void Edit(int row)

@@ -13,6 +13,8 @@ namespace PAL_Labels_Printer
             Data.ProductSearch.SelfCheck();
             Printing.PrintQueue.SelfCheck();
             UI.RoText.SelfCheck();
+            Labels.ZplBarcode.SelfCheck();
+            Labels.LabelTemplate.SelfCheck();
             ApplicationConfiguration.Initialize();
             Application.Run(new MainForm());
         }

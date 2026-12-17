@@ -61,12 +61,16 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 
 # Labels / ZPL
 
-- `.nlbl` files are never read. Templates are ZPL exported from ZebraDesigner 3 ("Print to File", `.prn`/`.zpl`), stored as `.zpl` + `.json` metadata (name, size, DPI, import date).
-- One template for the whole queue batch.
+- `.nlbl` files are never read. Templates are ZPL exported from ZebraDesigner 3 ("Print to File", `.prn`/`.zpl`), stored as `Templates\template.zpl` (the export as imported) + `template.json` metadata (file name, import date, size, DPI).
+- One template, imported in Settings (card "Șablon etichetă", Deschide fișier → `.prn`/`.zpl`). A new import replaces it; it is written to disk only by Salvează. Files without `^XA` (e.g. `.nlbl`) or over 5 MB are refused. One template for the whole queue batch.
+- The printer-settings block ZebraDesigner writes before the label format is sent once per print job, without `^JUS` (no permanent save to the printer).
 - Placeholders: `{{DENUMIRE}}`, `{{COD}}`, `{{PRET}}`. No unit of measure on the label.
-- The template author sets text wrapping (`^FB`) and fonts in ZebraDesigner. The app does not add `^FB`.
+- The template author sets fonts and positions in ZebraDesigner. ZebraDesigner 3 exports a left-aligned text with no `^FB`, so the app adds `^FB` to the `{{DENUMIRE}}` field when it has none: from its x to the same margin on the right, `LabelTemplate.NameLines` (3) lines, `NameLineSpacing` (6) extra dots between them; with `^FT` the y moves down so the first line stays where the author put it. Any other `^FB` from the template (e.g. a centered price) is kept.
+- Label text has no diacritics (ș→s, ț→t, ă/â→a, î→i): the printer font has no ș ț.
+- Preview: offline with BinaryKits.Zpl.Viewer (`Labels/LabelPreview`), drawn from the same filled ZPL that is printed. Its fonts only approximate the printer's.
 - Import warns (does not reject) on: unknown placeholders, no placeholders, no `^BC` field with `{{COD}}`, `^PW`/`^LL` ≠ 400×320, text exported as graphics (`^GF` with no matching placeholder).
-- Barcode: Code128 `^BC` with `^FD{{COD}}`, rendered by the printer. The app never draws barcodes. Codes are at most 40 chars. If a code does not fit the label width at the template's `^BY` module width, use the widest width that fits (down to `^BY1`). If it still does not fit, the queue row shows a warning; printing stays allowed.
+- Barcode: Code128 `^BC` with `^FD{{COD}}`, rendered by the printer. The app never draws barcodes. The barcode holds only the last part of the product code when the code has several parts separated by spaces or commas (`cod1 cod2 cod3` or `cod1,cod2,cod3` → `cod3`, `LabelTemplate.BarcodeValue`); a `{{COD}}` text field keeps the whole code, and the empty / non-ASCII checks apply to the barcode part. Codes are at most 40 chars. If a code does not fit the label width at the template's `^BY` module width, use the widest width that fits (down to `^BY1`). If it still does not fit, the queue row shows a warning; printing stays allowed.
+- The barcode is centered on the label width for each product: the app rewrites the x of the barcode's `^FT`/`^FO` to `(^PW − width) / 2`, width = `(11 × chars + 35) × module width` (Code 128 subset B, as ZebraDesigner exports it: `^FD>:{{COD}}`). ZebraDesigner's own centering only fits the placeholder's length.
 - A product with an empty or non-ASCII code is marked in the queue and is not printed until the user confirms it. A confirmed product prints with no barcode (the `^BC` field is removed).
 - Fill values with `^FH` hex escaping. Escape `^`, `~`, and the `^FH` indicator character (default `_`) too. Ensure `^CI28`.
 - Quantity per product via `^PQ` (replace any existing `^PQ`). The whole queue is one spooler job, sent as raw bytes to the Windows printer (USB).

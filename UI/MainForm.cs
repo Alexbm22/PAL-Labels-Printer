@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
 using PAL_Labels_Printer.Printing;
 using PAL_Labels_Printer.Settings;
 
@@ -8,7 +9,7 @@ namespace PAL_Labels_Printer.UI;
 
 /// <summary>
 /// Main window: header (logo, title, Reîncarcă, Setări); two columns, the label sources on the left (Produse and
-/// NIR-uri tabs) and the print list on the right; status bar. Shows the cached SmartBill data and the saved print list
+/// NIR-uri tabs) and, on the right, the print list with the label preview of its current row under it; status bar. Shows the cached SmartBill data and the saved print list
 /// at startup and refreshes the data in the background every <see cref="AutoSyncMinutes"/>.
 /// </summary>
 internal sealed class MainForm : Form
@@ -27,12 +28,17 @@ internal sealed class MainForm : Form
     private readonly CatalogPanel catalog;
     private readonly ReceiptsPanel receipts;
     private readonly QueuePanel queuePanel;
+    private readonly LabelPreviewView preview = new();
     private readonly PrintQueue queue = new();
     private readonly ToolStripStatusLabel statusLabel = new();
     private readonly System.Windows.Forms.Timer syncTimer;
     private readonly CancellationTokenSource closing = new();
     private readonly IInventorySource inventory = new SmartBillInventory();
     private AppSettings settings = new();
+    private LabelTemplate? template;
+
+    // The print list's current row, kept to redraw its preview when the template changes.
+    private (QueueItem? Item, Product? Product) current;
     private bool syncing;
 
     // Set by errors that the same settings cannot fix (401, 403, unknown CIF); cleared by a save or a successful sync.
@@ -111,6 +117,11 @@ internal sealed class MainForm : Form
         receipts.Done += ShowDone;
         queuePanel.Done += ShowDone;
         queue.Changed += _ => SaveQueue();
+        queuePanel.CurrentChanged += (item, product) =>
+        {
+            current = (item, product);
+            preview.ShowLabel(template, item, product);
+        };
 
         productsTab = Tab("Pr&oduse", catalog);
         var tabs = new FlowLayoutPanel
@@ -132,7 +143,19 @@ internal sealed class MainForm : Form
         sourcePages.Controls.Add(receipts);
 
         var sourceCard = Card(new Padding(0, 0, 12, 0), tabs, sourcePages);
-        var queueCard = Card(new Padding(12, 0, 0, 0), queuePanel);
+        // The print list takes most of the right column; the preview gets the rest and scales the label to it.
+        var queueColumn = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(12, 0, 0, 0),
+        };
+        queueColumn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        queueColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
+        queueColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+        queueColumn.Controls.Add(Card(Padding.Empty, queuePanel), 0, 0);
+        queueColumn.Controls.Add(Card(new Padding(0, 24, 0, 0), preview), 0, 1);
 
         columns = new TableLayoutPanel
         {
@@ -145,7 +168,7 @@ internal sealed class MainForm : Form
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         columns.Controls.Add(sourceCard, 0, 0);
-        columns.Controls.Add(queueCard, 1, 0);
+        columns.Controls.Add(queueColumn, 1, 0);
 
         content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
         content.Controls.Add(columns);
@@ -175,6 +198,7 @@ internal sealed class MainForm : Form
         base.OnLoad(e);
         settings = await SettingsStore.LoadAsync();
         await queue.LoadAsync();
+        template = await LabelTemplate.LoadAsync();
         await inventory.LoadCacheAsync();
         ShowInventory();
         catalog.FocusSearch();
@@ -225,7 +249,7 @@ internal sealed class MainForm : Form
     /// <summary>Shows the settings page in the content area until it is saved or cancelled.</summary>
     private void SettingsButton_Click(object? sender, EventArgs e)
     {
-        var view = new SettingsView(settings) { Dock = DockStyle.Fill };
+        var view = new SettingsView(settings, template) { Dock = DockStyle.Fill };
         view.Closed += async saved =>
         {
             content.Controls.Remove(view);
@@ -241,6 +265,8 @@ internal sealed class MainForm : Form
                 var credentialsChanged = saved.SmartBillToken != settings.SmartBillToken
                                          || saved.SmartBillCif != settings.SmartBillCif;
                 settings = saved;
+                template = view.Template;
+                preview.ShowLabel(template, current.Item, current.Product);
                 autoSyncPaused = false;
                 // With new credentials the sync result is the confirmation; otherwise this message stays visible.
                 if (credentialsChanged)
