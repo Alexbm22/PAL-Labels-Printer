@@ -97,19 +97,13 @@ internal sealed class PrintQueue
     public static int LabelsFor(ReceiptLine line) =>
         line.ReceivedQuantity is decimal quantity && quantity > 0 ? (int)Math.Min(Math.Ceiling(quantity), MaxLabels) : 0;
 
-    /// <summary>Reads queue.json; a missing or corrupt file leaves the list empty. Does not raise <see cref="Changed"/>.</summary>
-    public async Task LoadAsync()
+    /// <summary>
+    /// Reads queue.json into the empty list. Returns false when a list was saved but is damaged or cannot be read, so it
+    /// is lost. Does not raise <see cref="Changed"/>.
+    /// </summary>
+    public async Task<bool> LoadAsync()
     {
-        QueueFile? file;
-        try
-        {
-            await using var stream = File.OpenRead(FilePath);
-            file = await JsonSerializer.DeserializeAsync<QueueFile>(stream);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return;
-        }
+        var file = await AppPaths.ReadJsonAsync<QueueFile>(FilePath);
         // System.Text.Json does not enforce the non-nullable annotations.
         foreach (var item in file?.Items ?? [])
         {
@@ -117,6 +111,7 @@ internal sealed class PrintQueue
                 AddCore(item.Code, item.Name ?? "", item.Count);
         }
         receiptIds.UnionWith(file?.ReceiptIds?.Where(id => id != null) ?? []);
+        return file != null || !File.Exists(FilePath);
     }
 
     /// <summary>

@@ -19,10 +19,10 @@ internal interface IInventorySource
     Task LoadCacheAsync();
 
     /// <summary>
-    /// Downloads the receipts, then the products. Each list is saved and replaced only when it was downloaded
-    /// completely. Throws <see cref="SmartBillException"/>, <see cref="HttpRequestException"/>,
-    /// <see cref="OperationCanceledException"/> (timeout or <paramref name="ct"/>), or <see cref="IOException"/> /
-    /// <see cref="UnauthorizedAccessException"/> (cache write); the lists not yet replaced keep their previous data.
+    /// Downloads the receipts, then the products. Each list is replaced and saved only when it was downloaded
+    /// completely; a list that cannot be saved is still used, and the log says why. Throws
+    /// <see cref="SmartBillException"/>, <see cref="HttpRequestException"/> or <see cref="OperationCanceledException"/>
+    /// (timeout or <paramref name="ct"/>); the lists not yet replaced keep their previous data.
     /// </summary>
     Task SyncAsync(string token, string cif, IProgress<int>? progress, CancellationToken ct);
 

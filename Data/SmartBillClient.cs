@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using PAL_Labels_Printer.Logging;
 
 namespace PAL_Labels_Printer.Data;
 
@@ -98,6 +99,8 @@ internal sealed class SmartBillClient(string token, string cif)
     /// <summary>
     /// GET with retry on 429/503 when Retry-After asks for at most <see cref="MaxRetryWait"/>.
     /// <paramref name="throttled"/> sends through <see cref="SendThrottledAsync"/>; otherwise at once.
+    /// Throws <see cref="SmartBillException"/>, <see cref="HttpRequestException"/> (also when the answer is cut short or
+    /// garbled) or <see cref="OperationCanceledException"/> (<paramref name="ct"/> or timeout).
     /// </summary>
     private async Task<T> GetAsync<T>(string resource, string query, bool throttled, CancellationToken ct)
     {
@@ -113,12 +116,15 @@ internal sealed class SmartBillClient(string token, string cif)
                     : Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)).ConfigureAwait(false);
                 ReadDailyQuota(response);
 
+                // HttpClient.Timeout stops at the headers; without a limit of its own, a stalled body would never end.
+                using var bodyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                bodyTimeout.CancelAfter(Http.Timeout);
                 if (response.IsSuccessStatusCode)
                 {
-                    await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        return await JsonSerializer.DeserializeAsync<T>(body, Json, ct).ConfigureAwait(false)
+                        await using var body = await response.Content.ReadAsStreamAsync(bodyTimeout.Token).ConfigureAwait(false);
+                        return await JsonSerializer.DeserializeAsync<T>(body, Json, bodyTimeout.Token).ConfigureAwait(false)
                             ?? throw new SmartBillException(SmartBillError.Other, $"SmartBill {resource}: empty response");
                     }
                     catch (JsonException e)
@@ -127,15 +133,22 @@ internal sealed class SmartBillClient(string token, string cif)
                         throw new SmartBillException(SmartBillError.Other,
                             $"SmartBill {resource}: invalid JSON at {e.Path} (line {e.LineNumber})");
                     }
+                    catch (Exception e) when (e is IOException or InvalidDataException)
+                    {
+                        // The connection dropped in the middle of the answer, or the gzip data is broken.
+                        throw new HttpRequestException(HttpRequestError.ResponseEnded,
+                            $"SmartBill {resource}: the answer was cut short or garbled", e);
+                    }
                 }
 
                 if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
                     || response.Headers.RetryAfter?.Delta is not { } delta || delta > MaxRetryWait
                     || attempt == MaxAttempts)
                 {
-                    throw await ErrorAsync(response, resource, ct).ConfigureAwait(false);
+                    throw await ErrorAsync(response, resource, bodyTimeout.Token).ConfigureAwait(false);
                 }
                 wait = delta;
+                Log.Warning($"SmartBill {resource}: HTTP {(int)response.StatusCode}, trying again in {wait.TotalSeconds:0} s");
             }
             await Task.Delay(wait, ct).ConfigureAwait(false);
         }
@@ -182,9 +195,9 @@ internal sealed class SmartBillClient(string token, string cif)
             await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             problem = await JsonSerializer.DeserializeAsync<Problem>(body, Json, ct).ConfigureAwait(false);
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or IOException or InvalidDataException)
         {
-            // Not a V3 error body (e.g. a gateway page): the status code alone decides.
+            // Not a V3 error body (e.g. a gateway page), or cut short or garbled: the status code alone decides.
         }
 
         var errors = problem?.Errors ?? [];

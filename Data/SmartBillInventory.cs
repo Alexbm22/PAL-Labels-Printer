@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.Data;
@@ -24,18 +26,21 @@ internal sealed class SmartBillInventory : IInventorySource
 
     public async Task LoadCacheAsync()
     {
-        if (await ReadAsync<Product>(ProductsPath).ConfigureAwait(false) is { Items: { } products } productFile)
+        if (await AppPaths.ReadJsonAsync<CacheFile<Product>>(ProductsPath, SmartBillClient.Json).ConfigureAwait(false)
+            is { Items: { } products } productFile)
         {
             Products = products;
             SyncedAt = productFile.SyncedAt;
         }
-        if (await ReadAsync<GoodsReceipt>(ReceiptsPath).ConfigureAwait(false) is { Items: { } receipts })
+        if (await AppPaths.ReadJsonAsync<CacheFile<GoodsReceipt>>(ReceiptsPath, SmartBillClient.Json).ConfigureAwait(false)
+            is { Items: { } receipts })
             Receipts = receipts;
     }
 
     public async Task SyncAsync(string token, string cif, IProgress<int>? progress, CancellationToken ct)
     {
         var client = new SmartBillClient(token, cif);
+        var watch = Stopwatch.StartNew();
         try
         {
             // Receipts first: a few pages, so a new NIR shows up in seconds instead of after ~180 product pages.
@@ -67,6 +72,7 @@ internal sealed class SmartBillInventory : IInventorySource
         {
             quota = client.DailyQuota ?? quota;
         }
+        Log.Info($"Sync finished in {watch.Elapsed.TotalSeconds:0} s: {Products.Count} products, {Receipts.Count} receipts; {quota}");
     }
 
     public async Task<Product?> RefreshProductAsync(string token, string cif, Product product, CancellationToken ct)
@@ -87,6 +93,8 @@ internal sealed class SmartBillInventory : IInventorySource
             quota = client.DailyQuota ?? quota;
         }
 
+        if (latest is null)
+            Log.Info($"Product {product.Id} (code \"{product.Code}\") is no longer in SmartBill; taken out of the catalog");
         if (latest != product)
         {
             lock (productsLock)
@@ -99,24 +107,19 @@ internal sealed class SmartBillInventory : IInventorySource
         return latest;
     }
 
-    private static async Task<CacheFile<T>?> ReadAsync<T>(string path)
+    /// <summary>Saves a downloaded list for the next start. A failed write is only logged: this run has the list in memory.</summary>
+    private static async Task WriteAsync<T>(string path, CacheFile<T> file)
     {
         try
         {
-            await using var stream = File.OpenRead(path);
-            return await JsonSerializer.DeserializeAsync<CacheFile<T>>(stream, SmartBillClient.Json).ConfigureAwait(false);
+            Directory.CreateDirectory(AppPaths.Cache);
+            await AppPaths.WriteAtomicAsync(path, JsonSerializer.SerializeToUtf8Bytes(file, SmartBillClient.Json))
+                .ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            Log.Warning($"{Path.GetFileName(path)} cannot be saved; the next start shows older data until its first sync", e);
         }
-    }
-
-    private static async Task WriteAsync<T>(string path, CacheFile<T> file)
-    {
-        Directory.CreateDirectory(AppPaths.Cache);
-        await AppPaths.WriteAtomicAsync(path, JsonSerializer.SerializeToUtf8Bytes(file, SmartBillClient.Json))
-            .ConfigureAwait(false);
     }
 
     private sealed record CacheFile<T>(DateTime SyncedAt, List<T>? Items);

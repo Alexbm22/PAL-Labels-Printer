@@ -39,7 +39,7 @@ WinForms, flat, minimal. Goal: print labels fast. If a rule blocks you, ask; do 
 2. Content: `Background`, groups in `Surface` cards with 1px `Border`, padding 24: 12pt title, 9pt `Muted` one-line description, fields 16 apart. Max 2 nested levels.
 3. Secondary screens (e.g. Setări) open inside the content area, never as a separate window: centered column, max 720px wide, scrolls; action buttons in a fixed `Surface` bar at the bottom, aligned with the column.
 4. Status bar: `StatusStrip`, `SurfaceAlt`, 9pt `Muted`.
-5. All dialogs (number of labels, confirmations, errors) open inside the app, never as a system window (no `MessageBox`/`TaskDialog`): `OverlayDialog`, a borderless modal form, `Surface`, 1px `BorderStrong`, padding 24, centered over the window, which is covered by an `Ink` layer at 40% opacity while the dialog is open.
+5. All dialogs (number of labels, confirmations, errors) open inside the app, never as a system window (no `MessageBox`/`TaskDialog`): `OverlayDialog`, a borderless modal form, `Surface`, 1px `BorderStrong`, padding 24, centered over the window, which is covered by an `Ink` layer at 40% opacity while the dialog is open. One exception: an error that ends the app (`Program.ReportFatal`), when there may be no window left, uses a system `MessageBox`.
 6. Tabs: 12pt semibold text, `Muted`; the active tab is `Ink` with a 2px `Red` line under it; a 1px `Border` line under the tab row.
 
 - Window padding 16, between groups 24, between related controls 8, label to field 4.
@@ -74,7 +74,7 @@ Segoe Fluent Icons (fallback Segoe MDL2 Assets), same code points. Render the gl
 | Save | Salvează | `E74E` | History | Istoric | `E81C` |
 | Delete | Șterge | `E74D` | Settings | Setări | `E713` |
 | Cancel/Close | Anulează / Închide | `E711` | Back | Înapoi | `E72B` |
-| Confirm | Confirmă | `E8FB` | | | |
+| Confirm | Confirmă | `E8FB` | Open folder | Deschide folderul | `E838` |
 
 Status icons: Success `E930`, Warning `E7BA`, Error `E783`, Info `E946`.
 
@@ -95,7 +95,7 @@ Status icons: Success `E930`, Warning `E7BA`, Error `E783`, Info `E946`.
 
 - Action over 300ms: `async`/`await`, disable its button, `WaitCursor`, status text ("Se printează..."). Never freeze the UI.
 - Success: status bar message with Success icon. No popup.
-- Error: `MessageDialog.Error` (Error icon before the title, `Închide`). Title = what failed, text = why + what to do. No English exception text; log it.
+- Error: `MessageDialog.Error` (Error icon before the title, `Închide`). Title = what failed, text = why + what to do. No English exception text; it goes to the log (`Log.Warning`). The dialog's own text is logged too.
 - Confirm only destructive actions (adding a NIR again is not one: it is added with no confirmation), via `MessageDialog.Confirm` (Warning icon) with action-named buttons ("Șterge" / "Anulează"); the action is the default button. Never "Da / Nu" or "OK".
 
 ## Keyboard

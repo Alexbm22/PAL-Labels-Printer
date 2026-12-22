@@ -16,6 +16,7 @@ internal static class Icons
     public const string Edit = "\uE70F";
     public const string Delete = "\uE74D";
     public const string OpenFile = "\uE8E5";
+    public const string OpenFolder = "\uE838";
     public const string RadioOff = "\uECCA";
     public const string RadioOn = "\uECCB";
 

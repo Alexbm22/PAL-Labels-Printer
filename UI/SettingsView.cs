@@ -3,14 +3,15 @@ using System.Drawing.Printing;
 using System.Security.Cryptography;
 using PAL_Labels_Printer.Data;
 using PAL_Labels_Printer.Labels;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Printing;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// Settings page shown inside the main window's content area: the printer, the label template and the
-/// SmartBill credentials. A template picked here is written to disk only by Salvează. A centered column of cards (max 720px wide) scrolls above a fixed bar with Salvează / Anulează.
+/// Settings page shown inside the main window's content area: the printer, the label template, the
+/// SmartBill credentials and the button that opens the log folder. A template picked here is written to disk only by Salvează. A centered column of cards (max 720px wide) scrolls above a fixed bar with Salvează / Anulează.
 /// </summary>
 internal sealed class SettingsView : UserControl
 {
@@ -123,6 +124,15 @@ internal sealed class SettingsView : UserControl
             "Eticheta făcută în ZebraDesigner 3 și salvată cu „Print to File”, ca fișier .prn.",
             templateInfo, openButton, templateWarnings, templatePreview);
 
+        // Log
+        var logButton = Theme.SecondaryButton("Deschide &folderul", Icons.OpenFolder, DeviceDpi);
+        logButton.Anchor = AnchorStyles.Left;
+        logButton.Margin = new Padding(0, 16, 0, 0);
+        logButton.Click += LogButton_Click;
+        toolTips.SetToolTip(logButton, "Folderul are câte un fișier pe zi; cel de azi e selectat");
+        var log = Card("Jurnal de erori",
+            "Dacă ceva nu merge, deschide folderul și trimite fișierul selectat persoanei care se ocupă de aplicație.", logButton);
+
         column = new TableLayoutPanel
         {
             AutoSize = true,
@@ -139,12 +149,12 @@ internal sealed class SettingsView : UserControl
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 16),
         });
-        foreach (var card in new[] { printer, templateCard, smartBill })
+        foreach (var card in new[] { printer, templateCard, smartBill, log })
         {
             card.Margin = new Padding(0, 0, 0, 24);
             column.Controls.Add(card);
         }
-        smartBill.Margin = Padding.Empty;
+        log.Margin = Padding.Empty;
 
         scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         scroll.Controls.Add(column);
@@ -216,9 +226,10 @@ internal sealed class SettingsView : UserControl
             // EnumPrinters can stall on unreachable network printers, so it runs off the UI thread.
             installed = await Task.Run(() => PrinterSettings.InstalledPrinters.Cast<string>().ToList());
         }
-        catch (Win32Exception)
+        catch (Win32Exception ex)
         {
             // Thrown when the Windows print spooler is not running.
+            Log.Warning("The list of installed printers cannot be read", ex);
             ShowWarning("Lista de imprimante nu poate fi citită. Verifică serviciul de imprimare Windows.");
             return;
         }
@@ -280,6 +291,7 @@ internal sealed class SettingsView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
         {
+            Log.Warning("Settings not saved", ex);
             MessageDialog.Error(this, "Setările nu au fost salvate",
                 "Nu s-a putut scrie în folderul aplicației. Verifică spațiul liber pe disc și încearcă din nou.");
         }
@@ -316,6 +328,7 @@ internal sealed class SettingsView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Log.Warning("The template file cannot be read", ex);
             MessageDialog.Error(this, "Șablonul nu a fost încărcat",
                 "Fișierul nu a putut fi citit. Verifică dacă e deschis în alt program și încearcă din nou.");
             return;
@@ -330,6 +343,13 @@ internal sealed class SettingsView : UserControl
         template = LabelTemplate.Parse(text, Path.GetFileName(dialog.FileName), DateTime.Now);
         templateChanged = true;
         ShowTemplate();
+    }
+
+    private async void LogButton_Click(object? sender, EventArgs e)
+    {
+        if (!await Log.ShowInFolderAsync() && !IsDisposed)
+            MessageDialog.Error(this, "Folderul nu a putut fi deschis",
+                $"Verifică spațiul liber pe disc, apoi deschide folderul din Windows Explorer: {AppPaths.Logs}");
     }
 
     /// <summary>Shows the template's file, its import warnings and a label for <see cref="SampleProduct"/>.</summary>

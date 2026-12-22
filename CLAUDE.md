@@ -14,12 +14,13 @@
 Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No test project.
 
 - Status of each module: `docs/PROJECT_STATUS.md`. Unresolved points: `docs/OPEN_QUESTIONS.md`. Update both when you finish or decide something.
+- What each log entry means and what to do about it: `docs/LOGGING.md`. Update it when you add a `Log.Warning` or `Log.Error`.
 - Anything still in `docs/OPEN_QUESTIONS.md` is NOT decided. Do not implement a guess; ask, or isolate it behind one obvious constant/method.
 
 # Architecture
 
 - Keep it simple: plain classes, `async`/`await`, constructor parameters. NO DI containers, MediatR, repositories-over-repositories, or layers that solve no real problem.
-- Folders (namespaces follow them): `Data/` (SmartBill client, JSON cache, `IInventorySource`), `Labels/` (template import, ZPL fill, preview), `Printing/` (raw spooler print), `Settings/` (settings + encrypted secrets), `UI/` (forms, `Theme`, icon helper).
+- Folders (namespaces follow them): `Data/` (SmartBill client, JSON cache, `IInventorySource`), `Labels/` (template import, ZPL fill, preview), `Logging/` (the daily log), `Printing/` (raw spooler print), `Settings/` (settings + encrypted secrets), `UI/` (forms, `Theme`, icon helper).
 - UI talks to data only through `IInventorySource`. No SmartBill types or HTTP in forms.
 - Keep pure logic (ZPL fill/escaping, template import checks, search normalization, queue rules) in UI-free classes.
 - One shared `HttpClient` instance.
@@ -43,10 +44,17 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 
 - UI thread never blocks: all I/O is async. Startup shows cached data first, sync runs in the background; syncs never overlap.
 - Auto sync runs every 60 min, fixed (not a setting): a full sync is ~190 requests, so hourly uses <10% of the shared daily limit. Receipts are downloaded before products. There is also a Refresh button.
-- Cache: one JSON file per entity, atomic write (`.tmp` + `File.Replace`). On sync error keep old data and show "Offline – date din {dd.MM.yyyy HH:mm}".
+- Cache: one JSON file per entity, atomic write (`.tmp` + `File.Replace`). On sync error keep old data and show "Offline – date din {dd.MM.yyyy HH:mm}". A cache file that cannot be written is only logged: the downloaded data is used anyway.
 - Refresh keeps selection, print queue, and scroll position. A queued product missing after refresh is marked, never removed automatically.
 - Large grids use `DataGridView.VirtualMode`. Search over the whole catalog < 100 ms per keystroke: partial, case-insensitive, diacritic-insensitive; precompute normalized keys.
-- Logs: one file per day in `Logs/`, written off the UI thread. Delete files older than 30 days at startup. Never log secrets.
+- Logs (`Logging/Log`): one file per day in `Logs/`, in English, for the maintainer, written off the UI thread, at most 5 MB. Delete files older than 30 days at startup. Never log secrets: no token, CIF or request URL (`Log.Hide` masks the first two as a safety net).
+- The shop sends the log: Setări, card "Jurnal de erori", Deschide folderul (Explorer with today's file selected). Nothing is sent automatically.
+
+# Errors
+
+- No `catch` without a trace: an expected error (internet, SmartBill, printer, disk) goes to `Log.Warning` with its exception, unless it is rethrown or is a normal case (file not saved yet, window closing).
+- Unexpected errors are not caught locally: `Program.Main` logs them with the stack trace. On the UI thread the app stays open and shows an in-app dialog; anywhere else the process ends, after a system message box and the log folder.
+- A saved file that is damaged or cannot be read counts as missing and is logged (`AppPaths.ReadJsonAsync`). For `queue.json` a dialog also tells the user that the list is lost.
 
 # Print queue
 
