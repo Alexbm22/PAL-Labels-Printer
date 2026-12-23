@@ -13,6 +13,16 @@ namespace PAL_Labels_Printer
         {
             AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportFatal((Exception)e.ExceptionObject);
             TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("Error in a background task", e.Exception);
+            ApplicationConfiguration.Initialize();
+
+            // Two running copies would overwrite each other's print list and block each other's files.
+            using var running = new Mutex(false, @"Local\PAL Labels Printer", out bool first);
+            if (!first)
+            {
+                MessageBox.Show("Aplicația este deja deschisă. O găsești în bara de activități Windows, în partea de jos a ecranului.",
+                    "PAL Labels Printer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             Log.Start();
 
             Log.SelfCheck();
@@ -22,7 +32,6 @@ namespace PAL_Labels_Printer
             Labels.ZplBarcode.SelfCheck();
             Labels.LabelTemplate.SelfCheck();
             Labels.LabelPreview.SelfCheck();
-            ApplicationConfiguration.Initialize();
             var form = new MainForm();
             Application.ThreadException += (_, e) =>
             {
