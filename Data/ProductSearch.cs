@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using PAL_Labels_Printer.Labels;
 
 namespace PAL_Labels_Printer.Data;
 
@@ -13,17 +14,26 @@ internal sealed class ProductSearch
     private readonly IReadOnlyList<Product> products;
     private readonly string[] keys;
 
+    // What a typed or scanned code can be: the Cod produs, the Cod de bare or the whole code of each product.
+    private readonly string[][] codes;
+
     public ProductSearch(IReadOnlyList<Product> products)
     {
         this.products = products;
         keys = new string[products.Count];
+        codes = new string[products.Count][];
         for (int i = 0; i < keys.Length; i++)
-            keys[i] = Normalize(products[i].Code + " " + products[i].Name);
+        {
+            var code = products[i].Code;
+            codes[i] = [LabelTemplate.CodeText(code), LabelTemplate.BarcodeValue(code), code];
+            // Cod produs is shown with tidied separators and must also be found the way it is shown.
+            keys[i] = Normalize($"{codes[i][0]} {code} {products[i].Name}");
+        }
     }
 
     /// <summary>
-    /// The matching products in catalog order, with exact code matches first (a typed or scanned code).
-    /// An empty query returns the whole catalog.
+    /// The matching products in catalog order, with exact code matches first (a typed Cod produs or a scanned
+    /// Cod de bare). An empty query returns the whole catalog.
     /// </summary>
     public IReadOnlyList<Product> Find(string query)
     {
@@ -38,7 +48,7 @@ internal sealed class ProductSearch
         {
             if (!ContainsAll(keys[i], words))
                 continue;
-            if (products[i].Code.Equals(code, StringComparison.OrdinalIgnoreCase))
+            if (codes[i].Contains(code, StringComparer.OrdinalIgnoreCase))
                 result.Insert(exact++, products[i]);
             else
                 result.Add(products[i]);
@@ -82,5 +92,11 @@ internal sealed class ProductSearch
         Debug.Assert(search.Find("surub teava").Single().Code == "AB-1");
         Debug.Assert(search.Find("şurub ţeavă").Single().Code == "AB-1", "cedilla ş ţ");
         Debug.Assert(search.Find("FU-10") is [{ Code: "fu-10" }, { Code: "FU-102" }], "exact code first");
+        var split = new ProductSearch(
+            [P("93-1B 2800000000019", "Lama"), P("93-1, X7 2800000000026", "Lama"), P("93-1 2800000000033", "Cui")]);
+        Debug.Assert(split.Find("93-1") is [{ Name: "Cui" }, _, _], "exact Cod produs first");
+        Debug.Assert(split.Find("93-1,X7").Count == 1 && split.Find("93-1, X7").Count == 1,
+            "Cod produs as shown and as in SmartBill");
+        Debug.Assert(split.Find("2800000000026").Count == 1, "scanned Cod de bare");
     }
 }

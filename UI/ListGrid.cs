@@ -5,7 +5,8 @@ namespace PAL_Labels_Printer.UI;
 /// <summary>
 /// Read-only virtual-mode table styled per DESIGN.md: 32px rows, horizontal lines, alternating rows, full-row
 /// selection, and a centered <see cref="Theme.Muted"/> message when empty. Raises <see cref="RowChosen"/> on a row
-/// click or Enter, and can draw a 16px icon before a cell's text (<see cref="CellIcon"/>).
+/// click or Enter, and can draw a 16px icon before a cell's text (<see cref="CellIcon"/>). A text with a line break is
+/// drawn on two lines.
 /// </summary>
 internal class ListGrid : DataGridView
 {
@@ -80,9 +81,12 @@ internal class ListGrid : DataGridView
     /// <summary>A typical widest price, for <see cref="AddColumn"/>.</summary>
     public const string WidestPrice = "99.999,99 lei";
 
+    /// <summary>The usual length of a barcode, 13 digits, for <see cref="AddColumn"/>.</summary>
+    public const string WidestBarcode = "0000000000000";
+
     /// <summary>
     /// A text column sharing the width by <paramref name="weight"/>, never narrower than its header or
-    /// <paramref name="widest"/>; numbers align right.
+    /// <paramref name="widest"/>; weight 1 keeps it that narrow. Numbers align right.
     /// </summary>
     public DataGridViewTextBoxColumn AddColumn(string header, int weight, bool number = false, string widest = "")
     {
@@ -165,21 +169,33 @@ internal class ListGrid : DataGridView
     protected override void OnCellPainting(DataGridViewCellPaintingEventArgs e)
     {
         base.OnCellPainting(e);
-        if (e.Handled || e.RowIndex < 0 || e.ColumnIndex < 0 || e.CellStyle is null
-            || CellIcon?.Invoke(e.RowIndex, e.ColumnIndex) is not { } icon)
+        if (e.Handled || e.RowIndex < 0 || e.ColumnIndex < 0 || e.CellStyle is not { Font: not null })
+            return;
+        var icon = CellIcon?.Invoke(e.RowIndex, e.ColumnIndex);
+        var lines = (e.FormattedValue as string ?? "").Split('\n', 2);
+        if (icon is null && lines.Length == 1)
             return;
 
         e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.SelectionBackground
                               | DataGridViewPaintParts.Border);
         var bounds = e.CellBounds;
-        int left = bounds.Left + e.CellStyle.Padding.Left;
-        e.Graphics!.DrawImage(icon, left, bounds.Top + (bounds.Height - icon.Height) / 2);
-        var text = Rectangle.FromLTRB(left + icon.Width + LogicalToDeviceUnits(4), bounds.Top,
-            bounds.Right - e.CellStyle.Padding.Right, bounds.Bottom);
+        int left = bounds.Left + e.CellStyle.Padding.Left, right = bounds.Right - e.CellStyle.Padding.Right;
+        int height = e.CellStyle.Font.Height, top = bounds.Top + (bounds.Height - lines.Length * height) / 2;
+        int start = left;
+        if (icon != null)
+        {
+            e.Graphics!.DrawImage(icon, left, top + (height - icon.Height) / 2);
+            start += icon.Width + LogicalToDeviceUnits(4);
+        }
         var selected = (e.State & DataGridViewElementStates.Selected) != 0;
-        TextRenderer.DrawText(e.Graphics, e.FormattedValue as string, e.CellStyle.Font, text,
-            selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        foreach (var line in lines)
+        {
+            TextRenderer.DrawText(e.Graphics!, line, e.CellStyle.Font, Rectangle.FromLTRB(start, top, right, top + height),
+                selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            // Only the first line makes room for the icon.
+            (start, top) = (left, top + height);
+        }
         e.Handled = true;
     }
 

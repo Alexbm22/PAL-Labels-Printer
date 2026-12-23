@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Cod de bare pentru SmartBill",
+  "version": "1.3",
+  "description": "Separă codul de bare de codul de produs în SmartBill, generează coduri noi și caută dacă există deja.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://cloud.smartbill.ro/*"],
+      "js": ["content.js"],
+      "all_frames": true
+    }
+  ]
+}

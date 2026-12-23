@@ -88,6 +88,7 @@ Status icons: Success `E930`, Warning `E7BA`, Error `E783`, Info `E946`.
 - `DataGridView`: header `SurfaceAlt` + `Ink` semibold (`EnableHeadersVisualStyles = false`); rows 36px, horizontal `Border` lines only, alternating `Background`/`Surface`, no row header; selection `RedTint` + `Ink`, full-row, read-only by default; text left, numbers right.
 - A table whose selected row fills another view (the NIR list): a radio glyph (16px) before the first cell, filled `Red` on the selected row, empty `BorderStrong` on the others. A click below the rows or on the blank space around them clears the selection and empties the dependent view. The dependent table shows no selection highlight.
 - Row actions (the print list): icon-only button columns, 48px wide, with 44px rows; the whole cell is the target, `Hover` background under the mouse, ToolTip with the shortcut. Edit `E70F` in `Ink`, delete `E74D` in `Red`. The rest of the row only selects it.
+- Two values in one column, only where two columns do not fit (the codes in the print list): one above the other in the cell and in the 44px header, each line cut on its own; a row's icon is before the first line.
 - Empty table: centered `Muted` message with the next step ("Nu există etichete. Apasă Adaugă etichetă.").
 - A row that needs attention: `WarningTint` background, the Warning icon (16px) before the text of its first cell, the reason in the cell ToolTip and a summary line (icon + text) above the table.
 

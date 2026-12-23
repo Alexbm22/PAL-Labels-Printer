@@ -6,8 +6,8 @@ using PAL_Labels_Printer.Printing;
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
-/// The print list: title, totals, a warning line, the rows (Cod, Denumire, Preț, Etichete, edit, delete), then Golește lista
-/// with the Printează button next to it.
+/// The print list: title, totals, a warning line, the rows (Cod produs above Cod de bare, Denumire, Preț, Etichete, edit,
+/// delete), then Golește lista with the Printează button next to it.
 /// The edit button or Enter edits a row's count in <see cref="LabelCountDialog"/>; the delete button or the Delete key
 /// removes it after a confirmation. The rest of the row only selects it. Rows whose product left the catalog, with
 /// 0 labels, or whose code makes no barcode or one too wide for the label, are marked.
@@ -54,10 +54,12 @@ internal sealed class QueuePanel : UserControl
         // Taller rows and 48px action cells: the whole cell is the button, so it is easy to hit.
         grid.RowTemplate.Height = grid.LogicalToDeviceUnits(44);
 
-        grid.AddColumn("Cod", 22);
-        grid.AddColumn("Denumire", 50);
-        grid.AddColumn("Preț", 16, number: true, widest: ListGrid.WidestPrice);
-        grid.AddColumn("Etichete", 12, number: true);
+        // One column for both codes: with two there is no room left for the name. The header has two lines as well.
+        grid.ColumnHeadersHeight = grid.RowTemplate.Height;
+        grid.AddColumn("Cod produs\nCod de bare", 10, widest: ListGrid.WidestBarcode);
+        grid.AddColumn("Denumire", 88);
+        grid.AddColumn("Preț", 1, number: true, widest: ListGrid.WidestPrice);
+        grid.AddColumn("Etichete", 1, number: true);
         editColumn = AddActionColumn();
         deleteColumn = AddActionColumn();
         grid.ClickableColumn = IsAction;
@@ -209,8 +211,8 @@ internal sealed class QueuePanel : UserControl
         return template?.BarcodeTooWide(product.Code) == true ? TooWideText : null;
     }
 
-    private const string NoBarcodeText = "Cod gol sau cu caractere speciale – se printează fără cod de bare.";
-    private const string TooWideText = "Cod prea lung – codul de bare nu încape pe etichetă.";
+    private const string NoBarcodeText = "Cod de bare gol sau cu caractere speciale – eticheta se printează fără el.";
+    private const string TooWideText = "Cod de bare prea lung – nu încape pe etichetă.";
 
     /// <summary>False when the product's code cannot be a barcode: its label prints without one.</summary>
     public static bool HasBarcode(Product product) => LabelTemplate.IsBarcodeCode(LabelTemplate.BarcodeValue(product.Code));
@@ -239,7 +241,7 @@ internal sealed class QueuePanel : UserControl
             problems.Add($"{RoText.Count(noBarcode, "produs", "produse")} fără cod de bare valid.");
         int tooWide = Enumerable.Range(0, items.Count).Count(row => Problem(row) == TooWideText);
         if (tooWide > 0)
-            problems.Add($"{RoText.Count(tooWide, "produs", "produse")} cu cod prea lung pentru etichetă.");
+            problems.Add($"{RoText.Count(tooWide, "produs", "produse")} cu cod de bare prea lung pentru etichetă.");
         warning.Text = string.Join(" ", problems);
         warning.Visible = problems.Count > 0;
         RaiseCurrentChanged();
@@ -302,7 +304,7 @@ internal sealed class QueuePanel : UserControl
         var item = queue.Items[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => item.Code,
+            0 => LabelTemplate.CodeText(item.Code) + "\n" + LabelTemplate.BarcodeValue(item.Code),
             1 => NameAt(e.RowIndex),
             2 => ProductAt(e.RowIndex) is { } product ? RoText.Price(product.LabelPrice) : "—",
             3 => item.Count.ToString(RoText.Culture),

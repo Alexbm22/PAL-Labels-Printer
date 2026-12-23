@@ -83,7 +83,7 @@ internal sealed class CatalogPanel : UserControl
         layout.SetColumnSpan(frame, 2);
         var help = new Label
         {
-            Text = "Scrie o parte din cod sau din denumire. Clic pe un produs ca să-l adaugi în listă.",
+            Text = "Scrie o parte din codul de produs, codul de bare sau denumire. Clic pe un produs ca să-l adaugi în listă.",
             AutoSize = true,
             Font = Theme.Helper,
             ForeColor = Theme.Muted,

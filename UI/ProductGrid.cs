@@ -1,17 +1,21 @@
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
 
 namespace PAL_Labels_Printer.UI;
 
-/// <summary>Catalog table (Cod, Denumire, Preț) over a product list that can be swapped on every search.</summary>
+/// <summary>
+/// Catalog table (Cod produs, Cod de bare, Denumire, Preț) over a product list that can be swapped on every search.
+/// </summary>
 internal sealed class ProductGrid : ListGrid
 {
     private IReadOnlyList<Product> products = [];
 
     public ProductGrid()
     {
-        AddColumn("Cod", 25);
-        AddColumn("Denumire", 60);
-        AddColumn("Preț", 15, number: true, widest: WidestPrice);
+        AddColumn("Cod produs", 26);
+        AddColumn("Cod de bare", 1, widest: WidestBarcode);
+        AddColumn("Denumire", 72);
+        AddColumn("Preț", 1, number: true, widest: WidestPrice);
     }
 
     public Product? SelectedProduct => ProductAt(CurrentRowIndex);
@@ -45,8 +49,9 @@ internal sealed class ProductGrid : ListGrid
             return;
         e.Value = e.ColumnIndex switch
         {
-            0 => product.Code,
-            1 => product.Name,
+            0 => LabelTemplate.CodeText(product.Code),
+            1 => LabelTemplate.BarcodeValue(product.Code),
+            2 => product.Name,
             _ => RoText.Price(product.LabelPrice),
         };
     }

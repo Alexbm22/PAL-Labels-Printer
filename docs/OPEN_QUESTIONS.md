@@ -18,3 +18,9 @@ Anything listed here is NOT decided. Do not implement a guess.
 - **CIF with "RO" prefix**: Settings accept `RO12345678` and `12345678`. Not verified whether the V3 path accepts the prefix; a wrong form shows "CIF-ul nu a fost găsit în SmartBill".
 - **Latest data when adding a NIR**: a product added from the catalog is reloaded from SmartBill first; the lines added with "Adaugă în listă" are not (they print with the catalog data of the last sync, at most ~1 h old). Reloading them would cost one request per line (receipt lines carry only code and name, so the id comes from the catalog) and a wait of seconds for a large NIR.
 - **Products with `currency` other than RON**: `LabelPrice` is in that currency, but the label shows "lei". Not handled yet.
+
+## Browser extension
+
+- **SmartBill's real forms**: only the NIR line was seen signed in (2026-12-23), and there both fields appear. To check, without saving: Cod produs and Cod de bare both appear in "Adaugare produs" and "Modificare date produs", and an invoice shows Cod produs with Cod de bare under the line (if Cod de bare opens above Cod instead, the line was not recognized). Also to check there: a product scanned into Cod produs is found as before. In a field that is not recognized, Alt+B shows its id and name.
+- **Search inside codes**: not confirmed that the search finds a barcode inside a longer code. If it does not, "Niciun alt produs găsit cu acest cod" proves nothing, and two computers whose numbers meet would give the same barcodes. To check: the barcode of an existing product, typed in Cod de bare of "Adaugare produs", must say "există deja".
+- **Products that are imported** (Excel, e-Factura) do not pass through these forms, so they get no barcode. The label app does not warn about a missing barcode or one that two products share.
