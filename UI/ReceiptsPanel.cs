@@ -1,4 +1,5 @@
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
 using PAL_Labels_Printer.Printing;
 
 namespace PAL_Labels_Printer.UI;
@@ -64,10 +65,11 @@ internal sealed class ReceiptsPanel : UserControl
             reclick = false;
         };
 
-        lineGrid.AddColumn("Cod", 22);
-        lineGrid.AddColumn("Denumire", 48);
-        lineGrid.AddColumn("Cantitate", 15, number: true);
-        lineGrid.AddColumn("Etichete", 15, number: true);
+        lineGrid.AddColumn("Cod produs", 26);
+        lineGrid.AddColumn("Cod de bare", 1, widest: ListGrid.WidestBarcode);
+        lineGrid.AddColumn("Denumire", 71);
+        lineGrid.AddColumn("Cantitate", 1, number: true);
+        lineGrid.AddColumn("Etichete", 1, number: true);
         lineGrid.CellValueNeeded += LineGrid_CellValueNeeded;
         // Display-only: no row highlight, so the selected NIR is the only highlighted row on the tab.
         lineGrid.DefaultCellStyle.SelectionBackColor = lineGrid.DefaultCellStyle.BackColor;
@@ -186,9 +188,10 @@ internal sealed class ReceiptsPanel : UserControl
         var line = receipt.Products[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => line.Code,
-            1 => line.Name,
-            2 => line.ReceivedQuantity?.ToString("#,##0.###", RoText.Culture) ?? "—",
+            0 => LabelTemplate.CodeText(line.Code),
+            1 => LabelTemplate.BarcodeValue(line.Code),
+            2 => line.Name,
+            3 => line.ReceivedQuantity?.ToString("#,##0.###", RoText.Culture) ?? "—",
             _ => PrintQueue.LabelsFor(line).ToString(RoText.Culture),
         };
     }

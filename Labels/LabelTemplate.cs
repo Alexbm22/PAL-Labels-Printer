@@ -170,15 +170,16 @@ internal sealed partial class LabelTemplate
     }
 
     /// <summary>
-    /// The part of a product code that goes into the barcode: the last of its parts separated by spaces or commas
-    /// ("cod1 cod2 cod3" and "cod1,cod2,cod3" give "cod3"), or the whole code when it has one part.
+    /// The part of a product code that goes into the barcode, shown in the app as Cod de bare: the last of its parts
+    /// separated by spaces or commas ("cod1 cod2 cod3" and "cod1,cod2,cod3" give "cod3"), or the whole code when it has
+    /// one part.
     /// </summary>
     public static string BarcodeValue(string code) => CodeParts(code) is [.., var last] ? last : "";
 
     /// <summary>
-    /// The part of a product code printed by a <c>{{COD}}</c> text field: every part but the last, with a run of
-    /// separators written as one comma when it holds a comma, else one space ("cod1 cod2 cod3" gives "cod1 cod2",
-    /// "cod1,cod2, cod3 cod4" gives "cod1,cod2,cod3"), or the whole code when it has one part.
+    /// The part of a product code printed by a <c>{{COD}}</c> text field, shown in the app as Cod produs: every part but
+    /// the last, with a run of separators written as one comma when it holds a comma, else one space ("cod1 cod2 cod3"
+    /// gives "cod1 cod2", "cod1,cod2, cod3 cod4" gives "cod1,cod2,cod3"), or the whole code when it has one part.
     /// </summary>
     public static string CodeText(string code)
     {

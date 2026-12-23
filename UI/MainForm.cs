@@ -452,8 +452,8 @@ internal sealed class MainForm : Form
         }
         int noBarcode = rows.Count(row => !QueuePanel.HasBarcode(row.Product));
         if (noBarcode > 0 && !MessageDialog.Confirm(this, "Printezi fără cod de bare?",
-                $"{RoText.Count(noBarcode, "produs are", "produse au")} codul gol sau cu caractere speciale " +
-                "și se printează fără cod de bare.", "&Printează", Icons.Print))
+                $"{RoText.Count(noBarcode, "produs are", "produse au")} codul de bare gol sau cu caractere speciale " +
+                "și se printează fără el.", "&Printează", Icons.Print))
             return;
 
         int labels = rows.Sum(row => row.Count);

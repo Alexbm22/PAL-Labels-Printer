@@ -1,3 +1,4 @@
+using PAL_Labels_Printer.Labels;
 using PAL_Labels_Printer.Printing;
 
 namespace PAL_Labels_Printer.UI;
@@ -12,7 +13,7 @@ internal sealed class LabelCountDialog : OverlayDialog
     private readonly NumericUpDown countBox;
 
     /// <param name="editing">Edit mode: Salvează instead of Adaugă, minimum 0, and a Șterge button.</param>
-    /// <param name="details">Muted line under the name, e.g. "Cod FU-102 · 45,00 lei".</param>
+    /// <param name="details">Muted line under the name, see <see cref="Details"/>.</param>
     /// <param name="note">Optional info line under the field.</param>
     public LabelCountDialog(bool editing, string name, string details, int count, string? note)
         : base(editing ? "Modifică etichetele" : "Adaugă în listă")
@@ -68,9 +69,14 @@ internal sealed class LabelCountDialog : OverlayDialog
         PerformLayout();
     }
 
-    /// <summary>The line under the product name: "Cod FU-102 · 45,00 lei"; "Fără cod" and "—" for missing values.</summary>
+    /// <summary>
+    /// The line under the product name: "Cod produs FU-102 · Cod de bare 2800000015404 · 45,00 lei"; "Fără cod" and "—" for
+    /// missing values.
+    /// </summary>
     public static string Details(string code, decimal? price) =>
-        (code.Length > 0 ? "Cod " + code : "Fără cod") + " · " + (price is { } p ? RoText.Price(p) : "—");
+        (LabelTemplate.BarcodeValue(code) is { Length: > 0 } barcode
+            ? $"Cod produs {LabelTemplate.CodeText(code)} · Cod de bare {barcode}" : "Fără cod")
+        + " · " + (price is { } p ? RoText.Price(p) : "—");
 
     /// <summary>The chosen number of labels, once the dialog returned OK.</summary>
     public int Count { get; private set; }

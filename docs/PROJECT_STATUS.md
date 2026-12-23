@@ -1,6 +1,6 @@
 # Project status
 
-Checked against the code on branch `feature/label-preview-and-printing` (2026-12-16); logging and error handling on `feature/error-handling-logging` (2026-12-22). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
+Checked against the code on branch `feature/label-preview-and-printing` (2026-12-16); logging and error handling on `feature/error-handling-logging` (2026-12-22); browser extension, Cod produs / Cod de bare in the app (2026-12-23). Legend: ✅ done · 🟡 partial · ❌ missing · — not needed.
 
 **Done:** UI shell, Settings page (DPAPI credentials, printer choice, label template import), SmartBill V3 client with JSON cache and background sync, main page (catalog search, NIR import, saved print list, label preview), ZPL fill, printing the whole list as one raw job (not yet tried on the ZD420), logging and error handling.
 **Not started:** single-file publish.
@@ -29,9 +29,10 @@ Open points that block parts of this: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 | Item | Status | Notes |
 |---|---|---|
 | Main page: two columns, Produse / NIR-uri tabs left, print list right | ✅ | [UI/MainForm.cs](../UI/MainForm.cs). Space under the list is reserved for the preview and Printează. |
+| Cod produs + Cod de bare instead of Cod | ✅ | In the catalog, the NIR lines, the print list (one above the other), the label dialog and the messages; split by `LabelTemplate.CodeText` / `BarcodeValue`, so the tables show what prints. Checked in a copy of the app with the shop's catalog, at 1366x768 @100% and 1920x1080 @150%. Under about 1070 px (catalog) and 1180 px (NIR lines) of window width at 100% those tables scroll sideways. |
 | Product grid (virtual mode) | ✅ | [UI/ProductGrid.cs](../UI/ProductGrid.cs) on [UI/ListGrid.cs](../UI/ListGrid.cs) (shared table style, row click/Enter, cell icons, mouse wheel scrolls the table under the cursor without a click). |
 | Latest product data before adding from the catalog | ✅ | `MainForm.LatestAsync` → `IInventorySource.RefreshProductAsync` (`GET products/{id}`): wait cursor and status text, 5 s limit, cached product on any error, "nu mai este în catalogul SmartBill" and no add on 404 / service. The new data replaces the product in memory only (catalog, search, print list); the cache file is rewritten by the next sync. Not yet tried against SmartBill. |
-| Search (partial, case/diacritic-insensitive, < 100 ms) | ✅ | [Data/ProductSearch.cs](../Data/ProductSearch.cs): precomputed normalized keys, all words must match, exact code first. [UI/CatalogPanel.cs](../UI/CatalogPanel.cs). Not yet timed on the real ~18,000-product catalog. |
+| Search (partial, case/diacritic-insensitive, < 100 ms) | ✅ | [Data/ProductSearch.cs](../Data/ProductSearch.cs): precomputed normalized keys, all words must match, an exact Cod produs or Cod de bare first. [UI/CatalogPanel.cs](../UI/CatalogPanel.cs). At most 6 ms per search on the real catalog (18,114 products, dev PC). |
 | NIR: pick, see lines, add all | ✅ | [UI/ReceiptsPanel.cs](../UI/ReceiptsPanel.cs): newest first, "În listă" mark, re-adding needs no confirmation. |
 | Print queue (count 0–100, edit, delete, clear) | ✅ | [Printing/PrintQueue.cs](../Printing/PrintQueue.cs), [UI/QueuePanel.cs](../UI/QueuePanel.cs). Edit button / Enter opens the dialog, delete button / Delete key, Golește lista; delete and clear are confirmed. Saved to `queue.json`, restored at startup. |
 | Count rules (round up NIR qty, cap 100, merge by code or name, 0 for missing/negative qty) | ✅ | `PrintQueue`, covered by `SelfCheck`. |
@@ -88,3 +89,14 @@ Open points that block parts of this: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 | Log sent by the shop | ✅ | Setări → Jurnal de erori → Deschide folderul: Explorer with today's file selected. Not yet used from the shop. |
 | Unexpected errors | ✅ | [Program.cs](../Program.cs): on the UI thread an in-app dialog and the app stays open (`MainForm.ShowUnexpectedError`); elsewhere a system message box, then the log folder, and the process ends. |
 | Damaged or locked saved files | ✅ | `AppPaths.ReadJsonAsync` logs them and the app starts without them; a lost print list is also announced in a dialog. |
+
+## 6. Browser extension for SmartBill
+
+[tools/smartbill-barcode-extension/](../tools/smartbill-barcode-extension/): Chrome / Edge, Manifest V3, only the `storage` permission, no token. A product gets its barcode while it is typed in SmartBill, as the last part of its code, where the label app reads it. The extension never saves anything itself. Install: `chrome://extensions` → developer mode → load the folder unpacked; after a change, reload the extension there, then the SmartBill pages.
+
+| Item | Status | Notes |
+|---|---|---|
+| Cod produs + Cod de bare in the windows that add or edit a product | 🟡 | SmartBill's own field stays hidden under Cod produs and always holds the whole code, so both parts are saved however the window is saved. The code of an existing product is split as on the label: Cod de bare is its last part, also when that is not a valid barcode (`525100 MER 41963` gives `41963`); a product whose code is not touched keeps it exactly. A code of one part stays in Cod produs unless it is a valid barcode of 12–14 digits. Of a code typed in Cod produs only such a barcode is moved, because its last part may still be a supplier code. The field is recognized by its label "Cod produs". Tested in Chrome and Edge on a local page with SmartBill's public scripts and styles, not in the shop's account. |
+| Cod produs + Cod de bare on the line that adds a product to a document (NIR, invoice) | 🟡 | Cod becomes Cod produs, and Cod de bare is under the line. SmartBill's field stays hidden under Cod produs with the whole code and gets every key pressed there, so products can still be scanned into it, also with `+3`, `-2`, `*4`. The line is recognized by the labels "Cod" and "Cant…" above their fields; at any other code field Cod de bare opens above it while it is in use, filled only with a valid barcode of 12–14 digits. The NIR line is recognized in the shop's account (2026-12-23); scanning there and the invoice line were tested only on a local page. |
+| New barcode | ✅ | EAN-13 in the form of the old S2S barcodes: `2900000`, a number of 5 digits, check digit. 13 digits, because 14 would print with bars half as wide. Only 100,000 numbers, too few to pick at random, so each computer counts on from a random start, kept in the browser. A new barcode that the search finds at another product is replaced by itself. |
+| Search for products with the same barcode or supplier code | 🟡 | Uses the product search of SmartBill's own pages (`/nomenclator/produse/get_products/`, read-only, undocumented), because the API cannot search inside a code. An exception from "API V3 only", for the extension only. The new code is written first and looked up after, so it does not depend on the answer. |
