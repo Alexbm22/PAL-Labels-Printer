@@ -174,12 +174,16 @@ internal sealed class MainForm : Form
         queueColumn.Controls.Add(Card(Padding.Empty, queuePanel), 0, 0);
         queueColumn.Controls.Add(Card(new Padding(0, 24, 0, 0), preview), 0, 1);
 
-        columns = new TableLayoutPanel
+        columns = new ColumnsPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
             Padding = new Padding(16),
+            // On a screen lower than this (e.g. 1366x768 at 125%) the page scrolls; squeezed further, the print list
+            // would have no visible rows.
+            AutoScroll = true,
+            AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(560)),
         };
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -674,6 +678,15 @@ internal sealed class MainForm : Form
     {
         statusLabel.Image = glyph is null ? null : Icons.Get(glyph, iconColor, 16, DeviceDpi);
         statusLabel.Text = text;
+    }
+
+    /// <summary>
+    /// The two columns. Focus never scrolls them: focusing the search box, which happens after every added product, would
+    /// scroll the tabs above it out of view.
+    /// </summary>
+    private sealed class ColumnsPanel : TableLayoutPanel
+    {
+        protected override Point ScrollToControl(Control activeControl) => AutoScrollPosition;
     }
 
     /// <summary>
