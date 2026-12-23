@@ -1,6 +1,7 @@
 using System.Drawing.Drawing2D;
 using PAL_Labels_Printer.Data;
 using PAL_Labels_Printer.Labels;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Printing;
 
 namespace PAL_Labels_Printer.UI;
@@ -73,9 +74,10 @@ internal sealed class LabelPreviewView : UserControl
         {
             drawn = await LabelPreview.RenderAsync(zpl, template.WidthDots, template.HeightDots);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // The viewer is a third-party parser of a user-made template; any failure only costs the preview.
+            Log.Error($"The label preview of code \"{product.Code}\" cannot be drawn", ex);
             if (request == version)
                 ShowMessage("Previzualizarea nu poate fi afișată pentru acest șablon.");
             return;

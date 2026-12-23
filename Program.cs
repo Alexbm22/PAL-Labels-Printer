@@ -1,3 +1,4 @@
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.UI;
 
 namespace PAL_Labels_Printer
@@ -10,6 +11,11 @@ namespace PAL_Labels_Printer
         [STAThread]
         static void Main()
         {
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportFatal((Exception)e.ExceptionObject);
+            TaskScheduler.UnobservedTaskException += (_, e) => Log.Error("Error in a background task", e.Exception);
+            Log.Start();
+
+            Log.SelfCheck();
             Data.ProductSearch.SelfCheck();
             Printing.PrintQueue.SelfCheck();
             UI.RoText.SelfCheck();
@@ -17,7 +23,31 @@ namespace PAL_Labels_Printer
             Labels.LabelTemplate.SelfCheck();
             Labels.LabelPreview.SelfCheck();
             ApplicationConfiguration.Initialize();
-            Application.Run(new MainForm());
+            var form = new MainForm();
+            Application.ThreadException += (_, e) =>
+            {
+                Log.Error("Unexpected error", e.Exception);
+                // Posted, because WinForms drops every error raised before this handler returns.
+                if (form.IsHandleCreated)
+                    form.BeginInvoke(form.ShowUnexpectedError);
+            };
+            Application.Run(form);
+            Log.FlushAsync().Wait(TimeSpan.FromSeconds(2));
+        }
+
+        /// <summary>
+        /// Runs when the process is about to end because of an error: the main window could not be created, or a
+        /// background thread failed. There may be no window to open an in-app dialog in, so this is a system message box;
+        /// then the log folder opens, since the button in Setări cannot be reached.
+        /// </summary>
+        private static void ReportFatal(Exception error)
+        {
+            Log.Error("Fatal error, the app closes", error);
+            Log.FlushAsync().Wait(TimeSpan.FromSeconds(2));
+            MessageBox.Show("Aplicația a întâmpinat o eroare și se închide.\n\n" +
+                "Apasă OK ca să se deschidă folderul cu jurnalul de erori, apoi trimite fișierul selectat persoanei care " +
+                "se ocupă de aplicație.", "PAL Labels Printer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Log.ShowInFolderAsync().Wait(TimeSpan.FromSeconds(5));
         }
     }
 }

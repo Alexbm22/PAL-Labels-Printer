@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Settings;
 
 namespace PAL_Labels_Printer.Labels;
@@ -90,7 +91,7 @@ internal sealed partial class LabelTemplate
         return new LabelTemplate(zpl, setup, format, fileName, importedAt);
     }
 
-    /// <summary>Reads the saved template; null when there is none or it cannot be read.</summary>
+    /// <summary>Reads the saved template; null when there is none, or it is damaged or cannot be read (the log says why).</summary>
     public static async Task<LabelTemplate?> LoadAsync()
     {
         string zpl;
@@ -98,20 +99,23 @@ internal sealed partial class LabelTemplate
         {
             zpl = await File.ReadAllTextAsync(FilePath);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
-        TemplateFile? metadata = null;
-        try
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            await using var stream = File.OpenRead(MetadataPath);
-            metadata = await JsonSerializer.DeserializeAsync<TemplateFile>(stream);
+            Log.Warning("template.zpl cannot be read, so the app starts without a template", e);
+            return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        if (!IsZpl(zpl))
         {
-            // The label still prints without its file name and import date.
+            // The spooler would accept a job made from it and the list would be cleared with nothing printed.
+            Log.Warning("template.zpl is damaged (it has no ^XA), so the app starts without a template");
+            return null;
         }
+        // The label still prints without its file name and import date.
+        var metadata = await AppPaths.ReadJsonAsync<TemplateFile>(MetadataPath);
         return Parse(zpl, metadata?.FileName, metadata?.ImportedAt);
     }
 

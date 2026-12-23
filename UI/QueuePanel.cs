@@ -1,5 +1,6 @@
 using PAL_Labels_Printer.Data;
 using PAL_Labels_Printer.Labels;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Printing;
 
 namespace PAL_Labels_Printer.UI;
@@ -289,6 +290,7 @@ internal sealed class QueuePanel : UserControl
                 $"Se scot {RoText.Count(queue.Items.Count, "produs", "produse")} " +
                 $"({RoText.Count(queue.TotalLabels, "etichetă", "etichete")}).", "Golește lista"))
             return;
+        Log.Info($"Print list cleared by the user: {queue.Items.Count} products, {queue.TotalLabels} labels");
         queue.Clear();
         Done?.Invoke("Lista a fost golită.");
     }

@@ -1,3 +1,5 @@
+using PAL_Labels_Printer.Logging;
+
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>In-app confirmation and error dialogs, in place of system message boxes.</summary>
@@ -31,9 +33,13 @@ internal sealed class MessageDialog : OverlayDialog
         return dialog.ShowOver(owner) == DialogResult.OK;
     }
 
-    /// <summary>Reports a failure: <paramref name="heading"/> says what failed, <paramref name="text"/> why and what to do.</summary>
+    /// <summary>
+    /// Reports a failure: <paramref name="heading"/> says what failed, <paramref name="text"/> why and what to do. Both
+    /// also go to the log, so it shows what the user saw.
+    /// </summary>
     public static void Error(Control owner, string heading, string text)
     {
+        Log.Info($"Shown to the user: {heading}. {text}");
         var close = Theme.SecondaryButton("Î&nchide", Icons.Cancel, owner.DeviceDpi);
         close.DialogResult = DialogResult.Cancel;
         using var dialog = new MessageDialog(heading, text, Icons.Error, Theme.Red, close)

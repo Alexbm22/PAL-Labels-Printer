@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using PAL_Labels_Printer.Logging;
 
 namespace PAL_Labels_Printer.Settings;
 
@@ -15,39 +16,31 @@ internal static class SettingsStore
     private static string PlainPath => Path.Combine(AppPaths.Root, "settings.json");
     private static string SecretPath => Path.Combine(AppPaths.Root, "secrets.bin");
 
-    /// <summary>Returns defaults for any file that is missing, unreadable or corrupt.</summary>
+    /// <summary>Returns defaults for any file that is missing, unreadable or corrupt (the last two are logged).</summary>
     public static async Task<AppSettings> LoadAsync()
     {
-        var settings = new AppSettings();
-
-        try
-        {
-            await using var stream = File.OpenRead(PlainPath);
-            var plain = await JsonSerializer.DeserializeAsync<PlainFile>(stream);
-            if (plain != null)
-            {
-                settings.PrinterName = plain.PrinterName;
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-        }
+        var settings = new AppSettings { PrinterName = (await AppPaths.ReadJsonAsync<PlainFile>(PlainPath))?.PrinterName };
 
         try
         {
             var bytes = ProtectedData.Unprotect(
                 await File.ReadAllBytesAsync(SecretPath), null, DataProtectionScope.CurrentUser);
-            var secret = JsonSerializer.Deserialize<SecretFile>(bytes);
-            if (secret != null)
+            if (JsonSerializer.Deserialize<SecretFile>(bytes) is { Token: { } token, Cif: { } cif })
             {
-                settings.SmartBillToken = secret.Token;
-                settings.SmartBillCif = secret.Cif;
+                Log.Hide(token, cif);
+                settings.SmartBillToken = token;
+                settings.SmartBillCif = cif;
             }
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // No credentials saved yet.
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
                                       or CryptographicException or JsonException)
         {
-            // An unreadable secrets file (another Windows user, corruption) means "no credentials".
+            // Saved by another Windows user, or damaged.
+            Log.Warning("secrets.bin cannot be read, so the app starts without the SmartBill token and CIF", e);
         }
 
         return settings;
@@ -55,6 +48,7 @@ internal static class SettingsStore
 
     public static async Task SaveAsync(AppSettings settings)
     {
+        Log.Hide(settings.SmartBillToken, settings.SmartBillCif);
         Directory.CreateDirectory(AppPaths.Root);
 
         await AppPaths.WriteAtomicAsync(PlainPath, JsonSerializer.SerializeToUtf8Bytes(

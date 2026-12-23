@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace PAL_Labels_Printer.UI;
 
 /// <summary>
@@ -65,6 +67,9 @@ internal abstract class OverlayDialog : Form
     public DialogResult ShowOver(Control owner)
     {
         var window = owner.FindForm()!;
+        // Over a minimized window the dialog would open off the screen and block the app without being seen.
+        if (window.WindowState == FormWindowState.Minimized)
+            ShowWindow(window.Handle, SW_RESTORE);
         using var dim = new Form
         {
             FormBorderStyle = FormBorderStyle.None,
@@ -127,4 +132,10 @@ internal abstract class OverlayDialog : Form
         }
         return row;
     }
+
+    // Unlike WindowState = Normal, it brings back a window that was maximized as maximized.
+    private const int SW_RESTORE = 9;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int command);
 }

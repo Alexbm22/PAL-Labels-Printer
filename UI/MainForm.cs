@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using PAL_Labels_Printer.Data;
 using PAL_Labels_Printer.Labels;
+using PAL_Labels_Printer.Logging;
 using PAL_Labels_Printer.Printing;
 using PAL_Labels_Printer.Settings;
 
@@ -49,6 +50,9 @@ internal sealed class MainForm : Form
 
     // Set by errors that the same settings cannot fix (401, 403, unknown CIF); cleared by a save or a successful sync.
     private bool autoSyncPaused;
+
+    // Until when (Environment.TickCount64) another unexpected error is only logged, see ShowUnexpectedError.
+    private long quietUntil;
 
     public MainForm()
     {
@@ -209,22 +213,37 @@ internal sealed class MainForm : Form
     protected override async void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        settings = await SettingsStore.LoadAsync();
-        await queue.LoadAsync();
-        template = await LabelTemplate.LoadAsync();
-        queuePanel.ShowTemplate(template);
-        await inventory.LoadCacheAsync();
-        ShowInventory();
-        catalog.FocusSearch();
-        settingsButton.Enabled = reloadButton.Enabled = true;
-        printButton.Enabled = queue.Items.Count > 0;
         syncTimer.Interval = AutoSyncMinutes * 60_000;
         syncTimer.Start();
+        bool queueRead = true;
+        try
+        {
+            settings = await SettingsStore.LoadAsync();
+            queueRead = await queue.LoadAsync();
+            template = await LabelTemplate.LoadAsync();
+            LogSettings("Settings loaded");
+            queuePanel.ShowTemplate(template);
+            await inventory.LoadCacheAsync();
+            Log.Info($"Saved data loaded: {queue.Items.Count} rows in the print list, {inventory.Products.Count} products " +
+                $"and {inventory.Receipts.Count} receipts, downloaded {inventory.SyncedAt?.ToString("yyyy-MM-dd HH:mm") ?? "never"}");
+            ShowInventory();
+        }
+        finally
+        {
+            // Also after an unexpected error in the saved data: Setări and Reîncarcă can replace that data.
+            settingsButton.Enabled = reloadButton.Enabled = true;
+            printButton.Enabled = queue.Items.Count > 0;
+        }
+        catalog.FocusSearch();
+        if (!queueRead)
+            MessageDialog.Error(this, "Lista de printare nu a putut fi citită",
+                "Fișierul în care era salvată lista este deteriorat sau blocat. Adaugă din nou produsele care nu s-au printat.");
         await SyncNowAsync(manual: false);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        Log.Info($"Closed ({e.CloseReason})");
         closing.Cancel();
         base.OnFormClosed(e);
     }
@@ -286,6 +305,7 @@ internal sealed class MainForm : Form
                                          || saved.SmartBillCif != settings.SmartBillCif;
                 settings = saved;
                 template = view.Template;
+                LogSettings("Settings saved");
                 queuePanel.ShowTemplate(template);
                 preview.ShowLabel(template, current.Item, current.Product);
                 autoSyncPaused = false;
@@ -319,7 +339,12 @@ internal sealed class MainForm : Form
             return;
         }
         if (!manual && (autoSyncPaused || inventory.IsDailyQuotaLow))
+        {
+            Log.Info("Automatic sync skipped: " + (autoSyncPaused
+                ? "SmartBill refused the token or the CIF; waiting for new settings or a successful manual sync"
+                : "the daily SmartBill request limit is nearly used up"));
             return;
+        }
 
         syncing = true;
         reloadButton.Enabled = false;
@@ -337,11 +362,10 @@ internal sealed class MainForm : Form
         {
             // The window is closing.
         }
-        catch (Exception ex) when (ex is SmartBillException or HttpRequestException or OperationCanceledException
-                                       or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is SmartBillException or HttpRequestException or OperationCanceledException)
         {
             // OperationCanceledException here is the HttpClient timeout.
-            ShowSyncError((ex as SmartBillException)?.Kind);
+            ShowSyncError($"{(manual ? "Manual" : "Automatic")} sync failed", ex);
         }
         finally
         {
@@ -385,7 +409,7 @@ internal sealed class MainForm : Form
         catch (Exception ex) when (ex is SmartBillException or HttpRequestException or OperationCanceledException)
         {
             // OperationCanceledException here is the time limit or the HttpClient timeout.
-            ShowSyncError((ex as SmartBillException)?.Kind);
+            ShowSyncError($"Product {product.Id} not checked in SmartBill (limit {ProductCheckSeconds} s), the saved one is used", ex);
             return product;
         }
     }
@@ -437,6 +461,7 @@ internal sealed class MainForm : Form
         var job = template.Job(rows.Select(row =>
             (row.Product.Name, row.Product.Code, RoText.Price(row.Product.LabelPrice), row.Count)));
         var document = "PAL Labels Printer – " + RoText.Count(labels, "etichetă", "etichete");
+        Log.Info($"Printing {labels} labels of {rows.Count} products ({job.Length} bytes) on \"{printer}\"; {skipped} rows skipped");
 
         // The list cannot change between sending it and clearing it.
         printing = true;
@@ -454,12 +479,14 @@ internal sealed class MainForm : Form
             });
             if (!sent)
             {
+                Log.Warning("Print not started: Windows says the printer is not ready");
                 SetStatus(Icons.Warning, Theme.Warning, "Etichetele nu s-au printat: imprimanta nu răspunde.");
                 MessageDialog.Error(this, "Imprimanta nu răspunde",
                     "Pornește imprimanta, verifică cablul USB și că imprimanta nu e pusă pe pauză în Windows, " +
                     "apoi încearcă din nou. Lista de printare a rămas neschimbată.");
                 return;
             }
+            Log.Info("Printed: the Windows spooler accepted the job; the list is cleared");
             queue.Clear();
             var text = $"S-au trimis {RoText.Count(labels, "etichetă", "etichete")} la imprimantă.";
             if (skipped > 0)
@@ -469,6 +496,7 @@ internal sealed class MainForm : Form
         }
         catch (Win32Exception ex)
         {
+            Log.Warning("Print failed", ex);
             SetStatus(Icons.Warning, Theme.Warning, "Etichetele nu s-au printat.");
             MessageDialog.Error(this, "Etichetele nu s-au printat", PrintErrorText(ex.NativeErrorCode, printer) +
                 " Lista de printare a rămas neschimbată.");
@@ -498,6 +526,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Log.Warning("queue.json cannot be saved; the latest changes to the print list are lost if the app closes now", ex);
             SetStatus(Icons.Warning, Theme.Warning,
                 "Lista de printare nu a putut fi salvată pe disc. Verifică spațiul liber pe disc.");
         }
@@ -580,13 +609,17 @@ internal sealed class MainForm : Form
     private const string QuotaLowText =
         "Limita zilnică de cereri SmartBill e aproape atinsă; sincronizarea automată reia după resetare.";
 
-    /// <summary>The old data stays; <paramref name="kind"/> is null for network, timeout and disk errors.</summary>
-    private void ShowSyncError(SmartBillError? kind)
+    /// <summary>
+    /// Shows a failed SmartBill request in the status bar; the old data stays. <paramref name="what"/> and the cause go to
+    /// the log, which is where the network, timeout and SmartBill server errors shown as "Offline" are told apart.
+    /// </summary>
+    private void ShowSyncError(string what, Exception ex)
     {
+        Log.Warning(what, ex);
         var age = inventory.SyncedAt is { } at
             ? "date din " + at.ToString("dd.MM.yyyy HH:mm", Ro)
             : "nu există date salvate";
-        switch (kind)
+        switch ((ex as SmartBillException)?.Kind)
         {
             case SmartBillError.Auth:
                 PauseAutoSync("Autentificare eșuată – verifică Setările");
@@ -607,6 +640,29 @@ internal sealed class MainForm : Form
                 break;
         }
     }
+
+    /// <summary>
+    /// Tells the user that something failed for a reason the code did not expect (already logged); the app stays open.
+    /// Does nothing while the dialog is open and for 2 s after, so an error that repeats (e.g. at every mouse move) does
+    /// not keep the user in dialogs.
+    /// </summary>
+    public void ShowUnexpectedError()
+    {
+        if (Environment.TickCount64 < quietUntil)
+            return;
+        quietUntil = long.MaxValue;
+        SetStatus(Icons.Error, Theme.Red, "A apărut o eroare neprevăzută.");
+        MessageDialog.Error(this, "A apărut o eroare neprevăzută",
+            "Ultima acțiune poate să nu se fi terminat. Verifică lista de printare și încearcă din nou. Dacă eroarea se " +
+            "repetă, trimite jurnalul de erori din Setări.");
+        quietUntil = Environment.TickCount64 + 2000;
+    }
+
+    /// <summary>Logs the settings in use; the token and the CIF only as set or not.</summary>
+    private void LogSettings(string what) =>
+        Log.Info($"{what}: printer {(settings.PrinterName is { } printer ? $"\"{printer}\"" : "not chosen")}, " +
+            $"SmartBill {(settings.HasSmartBillCredentials ? "token and CIF set" : "not set up")}, " +
+            (template is null ? "no template" : $"template \"{template.FileName}\" {template.WidthDots}x{template.HeightDots} dots"));
 
     private void PauseAutoSync(string text)
     {
