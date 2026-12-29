@@ -42,6 +42,9 @@ Start at the time the shop gives and look for the nearest `WARN` or `ERROR`. The
 | `Print failed` with another code | The spooler call before the message says which step failed (`StartDocPrinter`, `WritePrinter`…) | Print a test page from Windows |
 | `Printed: …` but no labels came out | Windows took the job; it does not see paper or ribbon problems over USB | The printer's lights, the Windows print queue |
 | `… is damaged or cannot be read` | `'0x00' is an invalid start of a value`: a power cut while the file was being written. `IOException 0x80070020`: another program had it open | Nothing for the data from SmartBill: the next sync replaces it. For `settings.json` and `template.zpl`: set them again in Setări |
+| `http://localhost:47391/ cannot be opened` | Another program uses that port, or the app is open in another Windows session on the same PC | Close the app in the other session, then restart it here. Everything but the button in SmartBill works |
+| `The browser extension sent …` | The extension and the app are of different versions | Copy the exe and the extension folder again, both from the same version |
+| `The connection with the browser extension was lost` | The SmartBill page or the browser was closed during a click | Nothing |
 | `secrets.bin cannot be read` | Saved by another Windows account, or damaged | Enter the token and the CIF again in Setări |
 | `cannot be saved`, `Settings not saved` | `0x80070070`: disk full. `0x80070020`: file open in another program. `UnauthorizedAccessException`: no rights on the folder | Free disk space; the antivirus |
 | `The label preview … cannot be drawn` | The preview library cannot draw this template; printing is not affected | Check the template in ZebraDesigner |

@@ -38,8 +38,8 @@ internal sealed class QueuePanel : UserControl
     public event Action<string>? Done;
 
     /// <summary>
-    /// The current row, its product or its price may have changed: the current row's item and catalog product
-    /// (null when it left the catalog), or two nulls when no row is current.
+    /// The current row, its product or its price may have changed: the current row's item and product
+    /// (<see cref="ProductOf"/>), or two nulls when no row is current.
     /// </summary>
     public event Action<QueueItem?, Product?>? CurrentChanged;
 
@@ -190,8 +190,13 @@ internal sealed class QueuePanel : UserControl
         ShowQueue(-1);
     }
 
-    /// <summary>The catalog product of a list row; null when it left the catalog.</summary>
-    public Product? ProductOf(QueueItem item) => catalog.GetValueOrDefault(PrintQueue.Key(item.Code, item.Name));
+    /// <summary>
+    /// The product a list row prints: with the row's own name and price when it came from an inventory in SmartBill, else the
+    /// one in the catalog; null when it left the catalog.
+    /// </summary>
+    public Product? ProductOf(QueueItem item) => item.Price is { } price
+        ? new Product("", item.Code, item.Name, price, IsVatIncluded: true, VatPercentage: 0, "RON", IsService: false)
+        : catalog.GetValueOrDefault(PrintQueue.Key(item.Code, item.Name));
 
     private Product? ProductAt(int row) => ProductOf(queue.Items[row]);
 
