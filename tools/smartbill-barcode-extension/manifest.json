@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Cod de bare pentru SmartBill",
-  "version": "1.3",
-  "description": "Separă codul de bare de codul de produs în SmartBill, generează coduri noi și caută dacă există deja.",
+  "version": "1.6",
+  "description": "Separă codul de bare de codul de produs în SmartBill, generează coduri noi și trimite etichetele în PAL Labels Printer.",
   "permissions": ["storage"],
+  "host_permissions": ["http://localhost:47391/*"],
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://cloud.smartbill.ro/*"],
-      "js": ["content.js"],
+      "js": ["content.js", "labels.js"],
       "all_frames": true
     }
   ]

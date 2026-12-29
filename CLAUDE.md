@@ -20,7 +20,7 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 # Architecture
 
 - Keep it simple: plain classes, `async`/`await`, constructor parameters. NO DI containers, MediatR, repositories-over-repositories, or layers that solve no real problem.
-- Folders (namespaces follow them): `Data/` (SmartBill client, JSON cache, `IInventorySource`), `Labels/` (template import, ZPL fill, preview), `Logging/` (the daily log), `Printing/` (raw spooler print), `Settings/` (settings + encrypted secrets), `UI/` (forms, `Theme`, icon helper).
+- Folders (namespaces follow them): `Data/` (SmartBill client, JSON cache, `IInventorySource`), `Labels/` (template import, ZPL fill, preview), `Logging/` (the daily log), `Printing/` (print list, raw spooler print, products from the browser extension), `Settings/` (settings + encrypted secrets), `UI/` (forms, `Theme`, icon helper).
 - UI talks to data only through `IInventorySource`. No SmartBill types or HTTP in forms.
 - Keep pure logic (ZPL fill/escaping, template import checks, search normalization, queue rules) in UI-free classes.
 - One shared `HttpClient` instance.
@@ -38,7 +38,7 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 - HTTP 401 → show "Autentificare eșuată – verifică Setările".
 - HTTP 401 / 403 / unknown CIF stop auto sync until Settings are saved or a manual sync succeeds (no retry with the same token).
 - Catalog = all products, including zero stock; services (`isService`) excluded. A product is identified by its **code**.
-- Price: `Product.LabelPrice` is the only VAT computation: `price` when `isVatIncluded`, else `price × (1 + vatPercentage/100)` rounded to 2 decimals (away from zero). Format it as `123,45 lei` (`ro-RO`).
+- Price: `Product.LabelPrice` is the only VAT computation: `price` when `isVatIncluded`, else `price × (1 + vatPercentage/100)` rounded to 2 decimals (away from zero). Format it as `123,45 lei` (`ro-RO`). A price from an inventory is printed as SmartBill's page shows it.
 
 # Sync and performance
 
@@ -63,6 +63,7 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 - Labels per product: 0 to 100 (hard limit, `NumericUpDown`). No other confirmation for large counts. A row with 0 labels is marked and not printed.
 - From the catalog: a click or Enter on a product first reloads it from SmartBill (`GET products/{id}`, at most 5 s, sent at once: syncs are throttled to 50 requests per 10 s so these keep 10 of the 60; the new data replaces it in the catalog in memory), then opens the in-app label dialog (1–100, default 1). If SmartBill does not answer, fails, or auto sync is paused by a 401/403/unknown CIF, the cached product is used and the status bar shows the error. A product SmartBill no longer has (404 `product_not_found`, or now a service) is taken out of the catalog and not added. In the list, each row has an edit button (or Enter) that opens the same dialog to change the count (0–100) or remove the row, and a delete button (or Delete). A click elsewhere on a list row only selects it.
 - From a receipt: the user picks the NIR, sees its lines, then "Adaugă în listă" adds all of them. Count = received quantity rounded up to a whole number, capped at 100; a missing, zero or negative quantity (a return) gives 0. A NIR already in the list is added again with no confirmation (its counts add up); the NIR list only marks it "În listă".
+- From an inventory in SmartBill: the browser extension (`tools/smartbill-barcode-extension/labels.js`) puts a button on every row of the inventory table. A click sends the name, code and Cantitate faptică of that row and its Pret vanzare to `Printing/ExportListener` (`http://localhost:47391/`: same PC only, no admin rights, only requests from a browser extension). The number of labels follows the rule for receipts. The label has the name and price of the inventory, also when the catalog has others or does not have the product (`QueueItem.Price`); they apply to the whole list row and stay until it is removed. SmartBill shows that price only in the window of the row's pencil (Modificare produs), so the extension opens the window, reads it and closes it with X; it never presses Modifica produs. A row with no price there is refused, never printed with the catalog price. The app must be open; it refuses while it prints or while a dialog is open.
 - Adding a product already in the queue adds to its count (max 100). It never creates a new row. A product without a code is identified by its name.
 - Removing a row and clearing the list always ask for confirmation.
 - The list and the NIRs added to it are saved to `queue.json` after every change and restored at startup.

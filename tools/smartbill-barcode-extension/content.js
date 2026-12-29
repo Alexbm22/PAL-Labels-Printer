@@ -133,8 +133,11 @@ function labelIn(element, label) {
   return null;
 }
 
-/** The smallest element that holds a field and its label but no other field, or null. */
+/** The smallest element that holds a field and its label but no other field, or null; always null for a checkbox. */
 function rowOf(field, label) {
+  // A long table can have a checkbox in every row, and looking around each of them would freeze the page for seconds.
+  if (field.type === 'checkbox')
+    return null;
   for (let row = field.parentElement; row?.querySelectorAll(FIELDS).length === 1; row = row.parentElement)
     if (labelIn(row, label))
       return row;

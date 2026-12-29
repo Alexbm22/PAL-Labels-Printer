@@ -242,7 +242,10 @@ internal sealed class MainForm : Form
         if (!queueRead)
             MessageDialog.Error(this, "Lista de printare nu a putut fi citită",
                 "Fișierul în care era salvată lista este deteriorat sau blocat. Adaugă din nou produsele care nu s-au printat.");
+        // Only once the saved list is loaded; awaited last, so that an unexpected error in it is reported.
+        var exports = ExportListener.RunAsync(AddExported, closing.Token);
         await SyncNowAsync(manual: false);
+        await exports;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -427,6 +430,26 @@ internal sealed class MainForm : Form
     }
 
     private void ShowDone(string text) => SetStatus(Icons.Success, Theme.Success, text);
+
+    /// <summary>
+    /// Adds a product sent by the browser extension to the print list, with the values it has in SmartBill's inventory.
+    /// Returns whether it was added and what the extension tells the user.
+    /// </summary>
+    private (bool Added, string Text) AddExported(ExportedProduct product)
+    {
+        // The list is cleared after a print, and every open dialog (an owned form) is about the list as it was when it opened.
+        if (printing || OwnedForms.Length > 0)
+            return (false, "PAL Labels Printer este ocupat. Așteaptă să se termine printarea sau închide fereastra deschisă " +
+                           "în aplicație, apoi încearcă din nou.");
+        int labels = PrintQueue.LabelsFor(product.Quantity);
+        int total = queue.Items[queue.Add(product.Code, product.Name, labels, product.Price)].Count;
+        Log.Info($"Added from the browser extension: \"{product.Code}\", {labels} labels, price {product.Price}");
+        var text = $"Adăugat în listă: {product.Name} – {RoText.Count(labels, "etichetă", "etichete")} la {RoText.Price(product.Price)}.";
+        if (total != labels)
+            text += $" Acum are {RoText.Count(total, "etichetă", "etichete")}.";
+        ShowDone(text);
+        return (true, text);
+    }
 
     /// <summary>
     /// Sends the print list to the printer chosen in Settings as one job, then clears the list. Rows with 0 labels or
