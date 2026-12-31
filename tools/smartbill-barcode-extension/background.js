@@ -2,7 +2,7 @@
 
 // Sends a product to PAL Labels Printer on the same computer, for labels.js. The browser lets only the background of an
 // extension reach a program on the computer, not SmartBill's page or a script in it.
-const APP_URL = 'http://localhost:47391/'; // the same as in Printing/ExportListener.cs and manifest.json
+const APP_URL = 'http://localhost:47391/'; // the same as in Printing/ExportListener.cs, panel.js and manifest.json
 const TIMEOUT_MS = 5000;
 
 /** { added, text }: whether the product is in the print list and what to tell the user. */
@@ -27,3 +27,6 @@ chrome.runtime.onMessage.addListener((product, sender, reply) => {
   send(product).then(reply);
   return true; // the reply comes later
 });
+
+// A click on the extension's icon opens panel.html.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });

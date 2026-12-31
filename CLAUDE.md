@@ -69,6 +69,17 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 - The list and the NIRs added to it are saved to `queue.json` after every change and restored at startup.
 - After a successful print the whole list is cleared automatically, including rows that were not printed (0 labels, product gone from SmartBill). "Successful" means the Windows spooler accepted the job.
 
+# Product codes in the browser extension
+
+- The extension's side panel (`tools/smartbill-barcode-extension/panel.js`): type or scan any code of a product and it shows the products that have it, all their codes, and what Kramp and Granit have for each code. Other suppliers: see `docs/OPEN_QUESTIONS.md`.
+- A code matches a whole part of the product code, case-insensitive. All parts of every matching product are listed, once each. "Exclude codul de bare" (on by default, remembered) leaves out the last part, unless it is the only one. A code that no product has is listed alone.
+- The products come from the app (`POST http://localhost:47391/products`: name and codes, split by `LabelTemplate.CodeParts`), never from SmartBill with a token in the browser. The panel keeps a copy, so it works while the app is closed, and takes them again at every search.
+- Suppliers (`suppliers.js` describes the shared form; the panel shows any supplier in `SUPPLIERS`): the search of the site itself (undocumented), with the browser's sign-in there; the extension never asks for a password. Searches start only from the user, one code after the other at each supplier, at most 10 codes, and an answer with prices is kept 10 minutes. The first refusal (HTTP error, unreadable answer) stops the search at that supplier: never retry, get around a block or a CAPTCHA, or hide that the request comes from an extension.
+- Kramp (`kramp.js`): one request per code. Shown: name, brand, number, picture, net price (signed in only), EAN, original number, replaced numbers, alternatives.
+- Granit (`granit.js`): the search page per code, then one request for the prices of its products, only when signed in. Shown: name, number, picture, net price in EUR without VAT, original code; the EAN is on the page of each product, which is asked for only by its button "Arată codul EAN".
+- The products found by the most codes come first: Granit gives unrelated products for a code it does not have.
+- A code with more than one page of results (`SKF`, `20L`; 30 at Kramp, 12 at Granit) shows only the products with exactly that code, and a link to the supplier's results.
+
 # Labels / ZPL
 
 - `.nlbl` files are never read. Templates are ZPL exported from ZebraDesigner 3 ("Print to File", `.prn`/`.zpl`), stored as `Templates\template.zpl` (the export as imported) + `template.json` metadata (file name, import date, size, DPI).

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <title>Caută produs</title>
+  <!-- Colors, sizes and icons from DESIGN.md. -->
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { padding: 16px; background: #F3F4F6; color: #202326; font: 10pt/1.4 "Segoe UI", sans-serif; overflow-wrap: anywhere; }
+    h1 { font-size: 14pt; font-weight: 600; }
+    h2 { margin: 24px 0 8px; font-size: 12pt; font-weight: 600; }
+    small { font-size: 9pt; color: #5C6370; }
+    i { font: normal 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+    label { display: block; }
+    #code { display: block; width: 100%; height: 40px; margin: 4px 0 8px; padding: 0 8px; border: 1px solid #8A9099;
+            background: #FFFFFF; color: inherit; font: inherit; }
+    #code:focus { outline: 2px solid #202326; outline-offset: -2px; }
+    .check { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+    .check input { width: 16px; height: 16px; accent-color: #202326; cursor: inherit; }
+    button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 120px; height: 40px;
+             margin: 16px 0 0 auto; padding: 0 16px; border: 0; background: #B60E17; color: #FFFFFF; font: inherit;
+             font-weight: 700; cursor: pointer; }
+    button:hover { background: #9C0C14; }
+    button:active { background: #820A10; }
+    button:focus-visible { outline: 2px solid #202326; outline-offset: 2px; }
+    button i { font-size: 20px; }
+    .secondary { margin: 8px 0 0; border: 1px solid #8A9099; background: #E8EAED; color: inherit; font-weight: 400; }
+    .secondary:hover { background: #DDE0E4; }
+    .secondary:active { background: #D0D4D9; }
+    .secondary:disabled { background: #E4E6E9; color: #5C6370; cursor: default; }
+    .status { display: flex; gap: 8px; margin-top: 16px; }
+    .status i { line-height: 1.4; }
+    ul { display: grid; gap: 8px; padding: 0; list-style: none; }
+    li { padding: 8px; border: 1px solid #D3D7DC; background: #FFFFFF; }
+    li b { font-weight: 600; }
+    li small { display: block; margin-top: 4px; }
+    #codes { display: flex; flex-wrap: wrap; }
+    form { padding: 16px 0; }
+    a { color: inherit; }
+    .status + ul { margin-top: 16px; }
+    .product { display: flex; gap: 8px; }
+    .product > div { flex: 1; min-width: 0; }
+    .product a, .product strong { font-weight: 600; }
+    .product strong { display: block; margin-top: 4px; font-size: 12pt; }
+    .picture { flex: none; width: 72px; height: 72px; }
+    .picture img { width: 100%; height: 100%; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <h1>Caută produs</h1>
+  <small>Găsește codurile produsului în SmartBill și le caută la Kramp și Granit.</small>
+  <form>
+    <label for="code">Cod</label>
+    <input id="code" autocomplete="off" spellcheck="false" autofocus>
+    <label class="check"><input id="exclude" type="checkbox"> Exclude codul de bare</label>
+    <button><i aria-hidden="true">&#xE721;</i>Caută</button>
+  </form>
+  <small id="source"></small>
+  <div id="results" role="status"></div>
+  <div id="suppliers" role="status"></div>
+  <script src="suppliers.js"></script>
+  <script src="kramp.js"></script>
+  <script src="granit.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

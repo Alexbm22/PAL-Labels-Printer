@@ -21,6 +21,7 @@ Anything listed here is NOT decided. Do not implement a guess.
 
 ## Browser extension
 
+- **Net prices**: not seen signed in, at Kramp or at Granit. To check with the shop's accounts: a price appears and it is the one on the supplier's page; for Kramp also whether it is without VAT.
 - **VAT in the inventory's Pret vanzare**: printed as shown, so it is taken as including VAT, like every price in the catalog (18,114 of 18,114). Not confirmed by the shop.
 - **SmartBill's real forms**: only the NIR line was seen signed in (2026-12-23), and there both fields appear. To check, without saving: Cod produs and Cod de bare both appear in "Adaugare produs" and "Modificare date produs", and an invoice shows Cod produs with Cod de bare under the line (if Cod de bare opens above Cod instead, the line was not recognized). Also to check there: a product scanned into Cod produs is found as before. In a field that is not recognized, Alt+B shows its id and name.
 - **Search inside codes**: not confirmed that the search finds a barcode inside a longer code. If it does not, "Niciun alt produs găsit cu acest cod" proves nothing, and two computers whose numbers meet would give the same barcodes. To check: the barcode of an existing product, typed in Cod de bare of "Adaugare produs", must say "există deja".
