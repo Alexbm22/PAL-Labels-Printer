@@ -190,7 +190,8 @@ internal sealed partial class LabelTemplate
         return SeparatorRegex().Replace(head, m => m.Value.Contains(',') ? "," : " ");
     }
 
-    private static string[] CodeParts(string code) => code.Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries);
+    /// <summary>The codes in a product code, separated by spaces or commas; the last one is <see cref="BarcodeValue"/>.</summary>
+    public static string[] CodeParts(string code) => code.Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
     /// True when <paramref name="code"/> can be a Code 128 barcode: not empty, printable ASCII only.

@@ -243,7 +243,7 @@ internal sealed class MainForm : Form
             MessageDialog.Error(this, "Lista de printare nu a putut fi citită",
                 "Fișierul în care era salvată lista este deteriorat sau blocat. Adaugă din nou produsele care nu s-au printat.");
         // Only once the saved list is loaded; awaited last, so that an unexpected error in it is reported.
-        var exports = ExportListener.RunAsync(AddExported, closing.Token);
+        var exports = ExportListener.RunAsync(AddExported, inventory, closing.Token);
         await SyncNowAsync(manual: false);
         await exports;
     }

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using PAL_Labels_Printer.Data;
+using PAL_Labels_Printer.Labels;
 using PAL_Labels_Printer.Logging;
 
 namespace PAL_Labels_Printer.Printing;
@@ -9,14 +11,15 @@ namespace PAL_Labels_Printer.Printing;
 internal sealed record ExportedProduct(string Code, string Name, decimal? Quantity, decimal Price);
 
 /// <summary>
-/// Receives the products sent by the browser extension (tools/smartbill-barcode-extension) on this computer, as JSON in a
-/// POST request. Windows lets every user listen on localhost, with no administrator rights and no firewall question, and
-/// other computers cannot reach it.
+/// Answers the browser extension (tools/smartbill-barcode-extension) on this computer. A POST request with a product as JSON
+/// adds it to the print list; an empty one to /products gets the names and codes of the whole catalog. Windows lets every user
+/// listen on localhost, with no administrator rights and no firewall question, and other computers cannot reach it.
 /// </summary>
 internal static class ExportListener
 {
-    // The extension has the same address in background.js and manifest.json.
+    // The extension has the same address in background.js, panel.js and manifest.json.
     private const string Address = "http://localhost:47391/";
+    private const string CatalogPath = "/products";
     private const int MaxBytes = 16 * 1024;
 
     /// <summary>
@@ -24,7 +27,8 @@ internal static class ExportListener
     /// Call it on the UI thread: <paramref name="add"/> runs there. It returns whether the product was added and the text
     /// the extension shows to the user.
     /// </summary>
-    public static async Task RunAsync(Func<ExportedProduct, (bool Added, string Text)> add, CancellationToken ct)
+    public static async Task RunAsync(
+        Func<ExportedProduct, (bool Added, string Text)> add, IInventorySource inventory, CancellationToken ct)
     {
         using var listener = new HttpListener { Prefixes = { Address } };
         try
@@ -33,7 +37,7 @@ internal static class ExportListener
         }
         catch (HttpListenerException e)
         {
-            Log.Warning($"{Address} cannot be opened; products cannot be added from the browser extension", e);
+            Log.Warning($"{Address} cannot be opened; the browser extension cannot reach the app", e);
             return;
         }
         using var stop = ct.Register(listener.Stop);
@@ -48,7 +52,7 @@ internal static class ExportListener
             {
                 return;
             }
-            Handle(context, add);
+            Handle(context, add, inventory);
         }
     }
 
@@ -56,11 +60,12 @@ internal static class ExportListener
     /// Answers one request. It is async void, like an event handler, so that an unexpected error is reported by Program.Main
     /// and does not end the loop in <see cref="RunAsync"/>.
     /// </summary>
-    private static async void Handle(HttpListenerContext context, Func<ExportedProduct, (bool Added, string Text)> add)
+    private static async void Handle(
+        HttpListenerContext context, Func<ExportedProduct, (bool Added, string Text)> add, IInventorySource inventory)
     {
         try
         {
-            var (status, text) = await AnswerAsync(context.Request, add);
+            var (status, text) = await AnswerAsync(context.Request, add, inventory);
             Send(context.Response, status, text);
         }
         catch (Exception e) when (e is HttpListenerException or IOException)
@@ -84,11 +89,16 @@ internal static class ExportListener
     }
 
     private static async Task<(HttpStatusCode Status, string Text)> AnswerAsync(
-        HttpListenerRequest request, Func<ExportedProduct, (bool Added, string Text)> add)
+        HttpListenerRequest request, Func<ExportedProduct, (bool Added, string Text)> add, IInventorySource inventory)
     {
         // The browser writes Origin itself, so no web page can pass for an extension.
         if (request.HttpMethod != "POST" || request.Headers["Origin"]?.StartsWith("chrome-extension://", StringComparison.Ordinal) != true)
             return (HttpStatusCode.Forbidden, "");
+        if (request.Url?.AbsolutePath == CatalogPath)
+            return inventory.SyncedAt is null
+                ? (HttpStatusCode.Conflict, "PAL Labels Printer nu are încă produsele din SmartBill. Așteaptă să se termine " +
+                                             "sincronizarea, apoi caută din nou.")
+                : (HttpStatusCode.OK, CatalogJson(inventory));
         const string invalid = "Aplicația nu a înțeles datele primite. Folosește aceeași versiune pentru extensie și aplicație.";
         try
         {
@@ -108,4 +118,13 @@ internal static class ExportListener
         }
         return (HttpStatusCode.BadRequest, invalid);
     }
+
+    /// <summary>The name and the codes of every product; the last code is its Cod de bare.</summary>
+    private static string CatalogJson(IInventorySource inventory) => JsonSerializer.Serialize(
+        new
+        {
+            inventory.SyncedAt,
+            Products = inventory.Products.Select(p => new { p.Name, Codes = LabelTemplate.CodeParts(p.Code) }),
+        },
+        JsonSerializerOptions.Web);
 }
