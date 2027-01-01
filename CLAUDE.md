@@ -71,7 +71,7 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 
 # Product codes in the browser extension
 
-- The extension's side panel (`tools/smartbill-barcode-extension/panel.js`): type or scan any code of a product and it shows the products that have it, all their codes, and what Kramp and Granit have for each code. Other suppliers: see `docs/OPEN_QUESTIONS.md`.
+- The extension's side panel (`tools/smartbill-barcode-extension/panel.js`): type or scan any code of a product and it shows the products that have it, all their codes, and what Kramp and Granit have for each code.
 - A code matches a whole part of the product code, case-insensitive. All parts of every matching product are listed, once each. "Exclude codul de bare" (on by default, remembered) leaves out the last part, unless it is the only one. A code that no product has is listed alone.
 - The products come from the app (`POST http://localhost:47391/products`: name and codes, split by `LabelTemplate.CodeParts`), never from SmartBill with a token in the browser. The panel keeps a copy, so it works while the app is closed, and takes them again at every search.
 - Suppliers (`suppliers.js` describes the shared form; the panel shows any supplier in `SUPPLIERS`): the search of the site itself (undocumented), with the browser's sign-in there; the extension never asks for a password. Searches start only from the user, one code after the other at each supplier, at most 10 codes, and an answer with prices is kept 10 minutes. The first refusal (HTTP error, unreadable answer) stops the search at that supplier: never retry, get around a block or a CAPTCHA, or hide that the request comes from an extension.
@@ -79,6 +79,28 @@ Stack: C#, WinForms, `net10.0-windows`, single project, nullable enabled. No tes
 - Granit (`granit.js`): the search page per code, then one request for the prices of its products, only when signed in. Shown: name, number, picture, net price in EUR without VAT, original code; the EAN is on the page of each product, which is asked for only by its button "Arată codul EAN".
 - The products found by the most codes come first: Granit gives unrelated products for a code it does not have.
 - A code with more than one page of results (`SKF`, `20L`; 30 at Kramp, 12 at Granit) shows only the products with exactly that code, and a link to the supplier's results.
+
+# Settings of the browser extension
+
+- The side panel has a second view, Setări (`tools/smartbill-barcode-extension/settings.js`), opened with the button at its top. Înapoi shows the search as it was left.
+- "Fișier pentru inventare": one Excel (`.xlsx`) or CSV file with the columns of S2S's article list (`COLUMNS` in `articles.js`), found by their titles in the first row, in any order; other columns (Nr.) are ignored. It is used on the line that adds a product to an inventory (below).
+- "Folosește lista pe pagina de inventar" (on by default, kept as `fillInventory`): when it is off, the extension shows and fills nothing from the file on that page, and does not warn that the file is missing. The file stays attached. Open pages follow a change at once, and the prices that the extension has written on the line are taken out.
+- The file is read in the browser, without a library, and sent nowhere. Its articles are kept in `chrome.storage.local` (`articles`, `articlesFile`), which the content scripts can read too. A new file replaces the one before.
+- A file is refused whole, with the reason, and the one before stays, when: a column is missing, an article has no code, a number cannot be read, or Excel has shortened a code (`2,8E+12`). Nothing is skipped or guessed without telling the user.
+- CSV: separated by `,`, `;` or tab, in UTF-8 or windows-1252. The decimal sign is found from the numbers of the file, so `1.234,50` and `1,234.50` are both read.
+
+# Inventory line in the browser extension
+
+- `tools/smartbill-barcode-extension/inventory.js`, on SmartBill's inventory page, for the product chosen on the line that adds one. All values are from the file attached in Setări:
+  - over the fields: the row of the product in the file, all its columns with their titles, so that the user can check the values. Numbers have a decimal comma and no sign for thousands;
+  - under Cantitate faptica: that the purchase price is calculated, when it is. The S2S stock is only in the row;
+  - Pret achizitie (fara TVA) = Val. inventar; when that is 0 or missing, Net articol / 1.25 (`NO_PURCHASE_PRICE_DIVISOR`), with at most 4 decimals;
+  - Pret vanzare (cu TVA) = Brut articol, also over a price that SmartBill has put there.
+- The extension only fills the two fields. The user writes the quantity and presses Adauga. The prices are written once for each chosen product, and only in fields that SmartBill shows: it asks for no price when the product is already in stock or on the inventory. A price typed by the user stays while the article is the same, also when the code changes (a barcode is added to it).
+- SmartBill empties the line when a product is chosen from its list, even the same one again, but keeps the prices when another code is typed over the first. Then the extension takes out those it wrote for the product before.
+- An article is a product's only when all the codes before the barcode are the same (the barcode decides between several such articles), or when the barcode is the same and the product still has all the codes of the article. The same barcode or some of the codes alone is not enough: in the real data that is often another product.
+- Warnings, never a guessed price: over the fields when no file is attached; under the quantity when the product is not in the file, has no price in it, or has another barcode there.
+- The row and the messages take room in the page only while they are shown. With a file attached and no product chosen there is nothing to show, so the page has no extra space; when a product is chosen, the fields move down by the height of its row.
 
 # Labels / ZPL
 

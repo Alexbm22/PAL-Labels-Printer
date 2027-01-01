@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cod de bare pentru SmartBill",
-  "version": "1.9",
+  "version": "1.15",
   "description": "Cod de bare separat și generat în SmartBill, etichete trimise în PAL Labels Printer, căutarea unui produs la Kramp și Granit.",
   "permissions": ["storage", "sidePanel"],
   "host_permissions": ["http://localhost:47391/*", "https://www.kramp.com/*", "https://www.granit-parts.ro/*"],
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://cloud.smartbill.ro/*"],
-      "js": ["content.js", "labels.js"],
+      "js": ["content.js", "labels.js", "articles.js", "inventory.js"],
       "all_frames": true
     }
   ]

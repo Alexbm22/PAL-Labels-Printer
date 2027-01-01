@@ -13,6 +13,7 @@ const STATUS = {
   info: { glyph: '\uE946', color: '#5C6370' },
   ok: { glyph: '\uE930', color: '#1E7B34' },
   warning: { glyph: '\uE7BA', color: '#8A5300' },
+  error: { glyph: '\uE783', color: '#B60E17' },
 };
 
 /** The codes of a product to search: all, or without the last one (Cod de bare) unless it is the only one. */
